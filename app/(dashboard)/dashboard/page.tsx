@@ -13,6 +13,12 @@ import { ReportStatus, UserRole } from "@prisma/client";
 import type { FieldMapReport } from "@/components/dashboard/field-map";
 import { OpsReportsTable } from "@/components/dashboard/ops-reports-table";
 import type { OpsReport } from "@/components/dashboard/ops-reports-table";
+import { ReportGeoZone } from "@/components/reports/report-geo-zone";
+import {
+  REPORT_STATUS_BADGE_CLASSES,
+  ReportMediaBadge,
+  ReportProgressBar,
+} from "@/components/reports/report-progress-bar";
 import { Skeleton, SkeletonTable, DashboardSkeleton } from "@/components/ui/skeleton";
 import { StaffManagementPanel } from "@/components/admin/staff-management-panel";
 import { ALEXANDRIA_DISTRICTS, ALEXANDRIA_SECTORS } from "@/lib/alexandria/sectors";
@@ -34,46 +40,6 @@ interface CategoryOption {
   id: string;
   key: string;
   labelAr: string;
-}
-
-const REPORT_STATUS_BADGE_CLASSES: Record<ReportStatus, string> = {
-  [ReportStatus.NEW]: "badge-status-new",
-  [ReportStatus.UNDER_REVIEW]: "badge-status-under-review",
-  [ReportStatus.ASSIGNED]: "badge-status-assigned",
-  [ReportStatus.IN_PROGRESS]: "badge-status-in-progress",
-  [ReportStatus.WAITING_FOR_RESIDENT]: "badge-workflow-condition",
-  [ReportStatus.RESOLVED]: "badge-status-resolved",
-  [ReportStatus.CLOSED]: "badge-status-closed",
-  [ReportStatus.CLOSED_NO_RESPONSE]: "badge-status-closed-no-response",
-  [ReportStatus.REJECTED]: "badge-status-rejected",
-  [ReportStatus.REOPENED]: "badge-status-rejected",
-};
-
-/** Renders the 3-step visual progress bar (تسجيل ← تنفيذ ← إصلاح) for active reports. */
-function ReportProgressBar({
-  status,
-  className = "max-w-[110px]",
-}: {
-  status: ReportStatus;
-  className?: string;
-}) {
-  if (status === ReportStatus.REJECTED || status === ReportStatus.CLOSED_NO_RESPONSE) {
-    return null;
-  }
-  const isAdvanced = status !== ReportStatus.NEW;
-  const isDone = status === ReportStatus.RESOLVED || status === ReportStatus.CLOSED;
-
-  return (
-    <div
-      className={`flex items-center gap-1 w-full ${className}`}
-      title="مراحل التقدم: تسجيل ← تنفيذ ← إصلاح"
-      aria-label="مراحل التقدم: تسجيل ← تنفيذ ← إصلاح"
-    >
-      <span className="h-1 flex-1 rounded-full bg-[#0891B2]" />
-      <span className={`h-1 flex-1 rounded-full ${isAdvanced ? "bg-[#0891B2]" : "bg-slate-200"}`} />
-      <span className={`h-1 flex-1 rounded-full ${isDone ? "bg-emerald-500" : "bg-slate-200"}`} />
-    </div>
-  );
 }
 
 export default function DashboardPage() {
@@ -481,27 +447,29 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {/* Category Filter */}
-          <div className="relative">
-            <select
-              aria-label="تصفية حسب التصنيف"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full sm:w-auto min-w-[150px] appearance-none rounded-xl border border-slate-300 bg-white pr-3 pl-8 py-2 text-xs text-slate-800 font-medium focus:border-[#0891B2] focus:outline-none focus:ring-1 focus:ring-[#0891B2] cursor-pointer shadow-xs"
-            >
-              <option value="">كافة التصنيفات</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.labelAr}
-                </option>
-              ))}
-            </select>
-            <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 pointer-events-none text-slate-400">
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
-            </span>
-          </div>
+          {/* Category Filter (Hidden for single-domain STAFF authorities) */}
+          {role !== UserRole.STAFF && (
+            <div className="relative">
+              <select
+                aria-label="تصفية حسب التصنيف"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-full sm:w-auto min-w-[150px] appearance-none rounded-xl border border-slate-300 bg-white pr-3 pl-8 py-2 text-xs text-slate-800 font-medium focus:border-[#0891B2] focus:outline-none focus:ring-1 focus:ring-[#0891B2] cursor-pointer shadow-xs"
+              >
+                <option value="">كافة التصنيفات</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.labelAr}
+                  </option>
+                ))}
+              </select>
+              <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 pointer-events-none text-slate-400">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </span>
+            </div>
+          )}
 
           {/* District Filter (Scoped to sector for STAFF, all 10 for ADMIN; hidden if locked to 1 district) */}
           {isOperationsRole && !(role === UserRole.STAFF && staffContext?.assignedAreaName) && (
@@ -594,7 +562,7 @@ export default function DashboardPage() {
       )}
 
       {reportsLoading ? (
-        <SkeletonTable rows={5} cols={isOperationsRole ? 6 : 5} />
+        <SkeletonTable rows={5} cols={5} />
       ) : displayedReports.length === 0 ? (
         <div className="py-16 text-center px-4">
           <div className="h-12 w-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3 text-lg font-bold">
@@ -641,9 +609,12 @@ export default function DashboardPage() {
               return (
                 <div key={`cit-${report.id}`} className="p-4 space-y-2.5 hover:bg-slate-50/60 transition-colors">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-[#0891B2] bg-cyan-50 border border-cyan-200/90 px-2 py-0.5 rounded-md">
-                      {report.publicReference}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono text-xs font-bold text-[#0891B2] bg-cyan-50 border border-cyan-200/90 px-2 py-0.5 rounded-md">
+                        {report.publicReference}
+                      </span>
+                      <ReportMediaBadge media={report.media} />
+                    </div>
                     <div className="flex flex-col items-end gap-1.5 shrink-0">
                       <span
                         className={`badge-civic-pill text-[10px] ${REPORT_STATUS_BADGE_CLASSES[report.status] || "badge-status-rejected"}`}
@@ -667,6 +638,8 @@ export default function DashboardPage() {
                       <span className="text-[10px] text-slate-500 truncate">{report.addressText}</span>
                     </div>
                   )}
+
+                  <ReportGeoZone report={report} variant="card" />
 
                   <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
@@ -705,34 +678,39 @@ export default function DashboardPage() {
               <tbody className="divide-y divide-slate-100">
                 {paginatedReports.map((report) => {
                   const meta = REPORT_STATUS_METADATA[report.status];
+                  const isDone =
+                    report.status === ReportStatus.RESOLVED || report.status === ReportStatus.CLOSED;
                   return (
-                    <tr key={report.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
+                    <tr key={report.id} className="group hover:bg-slate-50/60 transition-colors">
+                      <td
+                        className={`py-3.5 px-4 border-r-[3px] transition-colors ${
+                          isDone
+                            ? "border-r-emerald-400"
+                            : "border-r-transparent group-hover:border-r-[#0891B2]"
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-mono font-bold text-[#0891B2] bg-cyan-50 border border-cyan-200/80 px-2 py-0.5 rounded text-[11px]">
                               {report.publicReference}
                             </span>
-                            <span className="text-[10px] text-slate-400 font-mono">
+                            <span className="text-[10px] text-slate-500 font-mono">
                               {new Date(report.createdAt).toLocaleDateString("ar-EG")}
                             </span>
+                            <ReportMediaBadge media={report.media} />
                           </div>
                           <Link
                             href={`/reports/${report.id}`}
-                            className="font-semibold text-slate-900 hover:text-[#0891B2] text-right block max-w-sm truncate transition-colors"
+                            className="text-[13px] font-bold text-[#142D4E] hover:text-[#0891B2] text-right block max-w-sm truncate transition-colors leading-snug"
                           >
                             {report.title}
                           </Link>
 
-                          {report.addressText && (
-                            <div className="flex items-center gap-1 mt-1">
-                              <svg className="w-3 h-3 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                              </svg>
-                              <span className="text-[10px] text-slate-500 truncate max-w-[200px]">{report.addressText}</span>
-                            </div>
-                          )}
+                          <ReportGeoZone
+                            report={report}
+                            addressText={report.addressText}
+                            variant="inline"
+                          />
                         </div>
                       </td>
                       <td className="py-3 px-4">

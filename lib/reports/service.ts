@@ -12,6 +12,7 @@ import {
   ReportVisibility,
   UserRole,
   AppealStatus,
+  AlexandriaSector,
   Prisma,
 } from "@prisma/client";
 import { z } from "zod";
@@ -968,6 +969,11 @@ export interface PublicReportDTO {
     nameAr: string;
     slug: string;
   } | null;
+  sector?: AlexandriaSector | null;
+  serviceArea?: {
+    nameAr: string;
+    sector?: AlexandriaSector | null;
+  } | null;
   approximateLocation: {
     latitude: number;
     longitude: number;
@@ -1017,6 +1023,12 @@ export async function getPublicReportByReference(
           slug: true,
         },
       },
+      serviceArea: {
+        select: {
+          nameAr: true,
+          sector: true,
+        },
+      },
       statusHistory: {
         orderBy: { createdAt: "asc" },
         select: {
@@ -1062,6 +1074,13 @@ export async function getPublicReportByReference(
       ? {
           nameAr: report.authority.nameAr,
           slug: report.authority.slug,
+        }
+      : null,
+    sector: report.sector ?? null,
+    serviceArea: report.serviceArea
+      ? {
+          nameAr: report.serviceArea.nameAr,
+          sector: report.serviceArea.sector,
         }
       : null,
     approximateLocation: {

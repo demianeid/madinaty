@@ -20,6 +20,9 @@ export async function GET(
       include: {
         category: true,
         authority: true,
+        serviceArea: {
+          select: { id: true, nameAr: true, sector: true },
+        },
         media: {
           select: {
             id: true,
@@ -45,7 +48,7 @@ export async function GET(
           },
         },
         createdBy: {
-          select: { id: true, name: true, role: true },
+          select: { id: true, name: true, email: true, phoneNumber: true, role: true },
         },
         updates: {
           orderBy: { createdAt: "asc" },

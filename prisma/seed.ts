@@ -376,6 +376,12 @@ async function main() {
     UserRole.STAFF,
     hashedPassword
   );
+  await prisma.authorityMembership.deleteMany({
+    where: {
+      userId: staffWorks.id,
+      authority: { isActive: false },
+    },
+  });
   await prisma.authorityMembership.upsert({
     where: {
       userId_authorityId: {
