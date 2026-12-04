@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth/guards";
+import { requireReportAccess, requireUser } from "@/lib/auth/guards";
 import { addInternalNote } from "@/lib/reports/service";
 import { prisma } from "@/lib/db/prisma";
-import { UserRole } from "@prisma/client";
 import { z } from "zod";
 
 export async function GET(
@@ -11,12 +10,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const user = await requireUser();
-
-    // Only STAFF and ADMIN can read internal notes
-    if (user.role === UserRole.CITIZEN) {
-      return NextResponse.json({ success: false, error: "غير مصرح." }, { status: 403 });
-    }
+    await requireReportAccess(id, "ADD_INTERNAL_NOTE");
 
     const notes = await prisma.internalNote.findMany({
       where: { reportId: id },
@@ -32,7 +26,8 @@ export async function GET(
     return NextResponse.json({ success: true, notes });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "فشل جلب الملاحظات.";
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    const status = (error as { status?: number }).status || 500;
+    return NextResponse.json({ success: false, error: message }, { status });
   }
 }
 

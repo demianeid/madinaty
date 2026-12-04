@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Skeleton, SkeletonAvatar, SkeletonBadge } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonAvatar } from "@/components/ui/skeleton";
 
 export interface NotificationItem {
   id: string;

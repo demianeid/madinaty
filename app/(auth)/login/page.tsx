@@ -16,12 +16,10 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  // If already logged in, redirect directly to dashboard; if logged out, ensure loading state is reset
+  // If already logged in, redirect directly to dashboard
   useEffect(() => {
     if (!isPending && session?.user) {
       router.replace("/dashboard");
-    } else if (!isPending && !session?.user) {
-      setIsLoading(false);
     }
   }, [session, isPending, router]);
 

@@ -92,9 +92,7 @@ export async function requireRole(
   const user = await requireUser(customHeaders);
 
   if (!allowedRoles.includes(user.role)) {
-    throw new ForbiddenError(
-      `غير مصرح لهذا الدور (${user.role}). الأدوار المسموح بها: ${allowedRoles.join(", ")}`
-    );
+    throw new ForbiddenError("لا تملك الصلاحية الكافية لتنفيذ هذا الإجراء.");
   }
 
   return user;

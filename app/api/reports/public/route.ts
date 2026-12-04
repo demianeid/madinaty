@@ -1,8 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicReportByReference } from "@/lib/reports/service";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function GET(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit({
+      key: `public-track:${ip}`,
+      limit: 20,
+      windowSeconds: 60,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "تم تجاوز الحد المسموح للاستعلامات. يرجى الانتظار دقيقة واحدة." },
+        { status: 429, headers: { "Retry-After": "60" } }
+      );
+    }
+
     const reference = req.nextUrl.searchParams.get("reference");
 
     if (!reference || reference.trim().length === 0) {

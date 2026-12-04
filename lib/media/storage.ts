@@ -161,7 +161,10 @@ export async function processAndStoreMedia(
     };
   }
 
-  // Local fallback private storage
+  // Local fallback private storage (blocked on Vercel serverless read-only filesystem)
+  if (process.env.VERCEL === "1") {
+    throw new Error("إعدادات التخزين السحابي Cloudinary غير مكتملة لبيئة الإنتاج.");
+  }
   await fs.mkdir(STORAGE_DIR, { recursive: true });
   const filePath = path.join(STORAGE_DIR, fileName);
   await fs.writeFile(filePath, cleanBuffer);
