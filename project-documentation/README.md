@@ -31,6 +31,10 @@
 ## Domain Snapshot (Alexandria Governorate Coverage)
 
 - **6 Active Official Authorities:** `asdco-drainage`, `awco-water`, `nahdet-misr-waste`, `aedc-electricity`, `alex-roads`, `alex-tourism-beaches`.
-- **4 Geographic Macro-Sectors & 10 Districts:** East (`ALX_EAST`), Central (`ALX_CENTRAL`), West & Agamy (`ALX_WEST`), and Amreya & Borg El Arab (`ALX_SOUTH`).
+- **4 Geographic Macro-Sectors & 10 Official Districts (`lib/alexandria/sectors.ts`):**
+  1. **`ALX_EAST` — قطاع شرق الإسكندرية:** حي المنتزه أول (`ALX-MON1`)، حي المنتزه ثان (`ALX-MON2`)، حي شرق (`ALX-EAST`).
+  2. **`ALX_CENTRAL` — قطاع وسط والمدينة التاريخية:** حي وسط (`ALX-MID`)، حي الجمرك (`ALX-GOM`)، حي غرب (`ALX-WEST`).
+  3. **`ALX_WEST` — قطاع غرب والساحل:** حي العجمي شاملاً الدخيلة والبيطاش والهانوفيل وأبو يوسف والكيلو 21 (`ALX-AGM`).
+  4. **`ALX_SOUTH` — قطاع العامرية والجنوب الصناعي:** حي العامرية أول (`ALX-AMR1`)، حي العامرية ثان (`ALX-AMR2`)، مركز ومدينة برج العرب (`ALX-BRG`).
 - **10 Deterministic Report States:** `NEW`, `UNDER_REVIEW`, `ASSIGNED`, `IN_PROGRESS`, `WAITING_FOR_RESIDENT`, `RESOLVED`, `REJECTED`, `CLOSED`, `CLOSED_NO_RESPONSE`, `REOPENED`.
 - **Automated Daily Appeal Cron:** Runs daily at `02:00 UTC` via `/api/cron/process-appeals` protected by fail-closed `CRON_SECRET` Bearer verification.
