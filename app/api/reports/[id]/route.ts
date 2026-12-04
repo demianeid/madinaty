@@ -78,15 +78,17 @@ export async function GET(
     }
 
     // IDOR / Access Control Validation
+    const isReporter = report.createdById === user.id;
+    let hasAuthorityAccess = user.role === UserRole.ADMIN;
+
     if (user.role === UserRole.CITIZEN) {
-      if (report.createdById !== user.id) {
+      if (!isReporter) {
         return NextResponse.json(
           { success: false, error: "لا تملك صلاحية عرض هذا البلاغ." },
           { status: 403 }
         );
       }
     } else if (user.role === UserRole.STAFF) {
-      // Must have active membership in the assigned authority
       if (report.authorityId) {
         const membership = await prisma.authorityMembership.findUnique({
           where: {
@@ -96,17 +98,22 @@ export async function GET(
             },
           },
         });
-        if (!membership || !membership.isActive) {
-          return NextResponse.json(
-            { success: false, error: "هذا البلاغ يتبع جهة أخرى خارج نطاق اختصاصك." },
-            { status: 403 }
-          );
-        }
+        hasAuthorityAccess = Boolean(membership && membership.isActive);
+      } else {
+        hasAuthorityAccess = true;
+      }
+
+      // Allow staff to view their own submitted reports even if routed to another authority
+      if (!isReporter && !hasAuthorityAccess) {
+        return NextResponse.json(
+          { success: false, error: "هذا البلاغ يتبع جهة أخرى خارج نطاق اختصاصك." },
+          { status: 403 }
+        );
       }
     }
 
-    // Sanitize: Citizens must NEVER receive internal staff notes or changedBy identities
-    if (user.role === UserRole.CITIZEN) {
+    // Sanitize: Reporters without operational authority scope must NEVER receive internal notes or changedBy identities
+    if (!hasAuthorityAccess) {
       // @ts-expect-error sanitize internal notes
       delete report.internalNotes;
       // Strip changedBy from each status history entry
@@ -120,7 +127,7 @@ export async function GET(
       }
     }
 
-    return NextResponse.json({ success: true, report });
+    return NextResponse.json({ success: true, report, canOperate: hasAuthorityAccess });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "فشل جلب تفاصيل البلاغ.";
     const status = (error as { status?: number }).status || 500;

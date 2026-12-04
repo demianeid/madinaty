@@ -55,10 +55,11 @@ export async function GET(
           return NextResponse.json({ error: "غير مصرح بالوصول إلى هذه الصورة." }, { status: 403 });
         }
       } else {
-        // Linked to report: check ownership / authority scope
-        if (user.role === UserRole.CITIZEN && media.report.createdById !== user.id) {
+        const isReporter = media.report.createdById === user.id;
+        // Linked to report: check ownership OR authority scope
+        if (user.role === UserRole.CITIZEN && !isReporter) {
           return NextResponse.json({ error: "غير مصرح لك بعرض صور هذا البلاغ." }, { status: 403 });
-        } else if (user.role === UserRole.STAFF) {
+        } else if (user.role === UserRole.STAFF && !isReporter) {
           if (media.report.authorityId) {
             const membership = await prisma.authorityMembership.findUnique({
               where: {

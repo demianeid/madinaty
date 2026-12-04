@@ -287,6 +287,10 @@ export function FieldMap({
         fadeAnimation: true,
         zoomAnimation: true,
         markerZoomAnimation: true,
+        zoomSnap: 0.25,
+        zoomDelta: 0.75,
+        wheelPxPerZoomLevel: 100,
+        wheelDebounceTime: 40,
       });
 
       map.on("zoomend", () => {
@@ -409,10 +413,6 @@ export function FieldMap({
     if (isFullscreen && typeof document !== "undefined") {
       prevOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
-    }
-
-    if (!isFullscreen) {
-      setSearchQuery("");
     }
 
     return () => {
@@ -726,7 +726,7 @@ export function FieldMap({
         {/* Zoom In */}
         <button
           type="button"
-          onClick={() => mapInstanceRef.current?.zoomIn()}
+          onClick={() => mapInstanceRef.current?.zoomIn(0.75, { animate: true })}
           className="h-8 w-8 rounded-xl flex items-center justify-center text-slate-700 hover:text-[#0891B2] hover:bg-cyan-50 active:scale-90 transition-all font-bold text-base cursor-pointer"
           title="تكبير الخريطة (+)"
           aria-label="تكبير"
@@ -742,7 +742,7 @@ export function FieldMap({
         {/* Zoom Out */}
         <button
           type="button"
-          onClick={() => mapInstanceRef.current?.zoomOut()}
+          onClick={() => mapInstanceRef.current?.zoomOut(0.75, { animate: true })}
           className="h-8 w-8 rounded-xl flex items-center justify-center text-slate-700 hover:text-[#0891B2] hover:bg-cyan-50 active:scale-90 transition-all font-bold text-base cursor-pointer"
           title="تصغير الخريطة (−)"
           aria-label="تصغير"
@@ -847,7 +847,12 @@ export function FieldMap({
         {/* Fullscreen Toggle Button */}
         <button
           type="button"
-          onClick={() => setIsFullscreen((f) => !f)}
+          onClick={() => {
+            if (isFullscreen) {
+              setSearchQuery("");
+            }
+            setIsFullscreen((f) => !f);
+          }}
           className={`h-8 w-8 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-sm flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
             isFullscreen
               ? "text-rose-600 hover:bg-rose-50 hover:border-rose-200"

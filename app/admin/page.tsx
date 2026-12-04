@@ -1,10 +1,11 @@
 "use client";
 
-import { useSession, signOut } from "@/lib/auth/auth-client";
+import { useSession } from "@/lib/auth/auth-client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { MadinatyLogo } from "@/components/ui/madinaty-logo";
+import { DashboardSidebar, useSidebarCollapsed } from "@/components/dashboard/dashboard-sidebar";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { REPORT_STATUS_METADATA } from "@/lib/reports/lifecycle";
 import { ReportStatus, UserRole } from "@prisma/client";
@@ -137,6 +138,10 @@ export default function AdminDashboardPage() {
   const [authorities, setAuthorities] = useState<AuthorityItem[]>([]);
   const [authoritiesLoading, setAuthoritiesLoading] = useState(false);
 
+  // Sidebar State (shared collapse preference with /dashboard)
+  const [sidebarCollapsed, handleToggleSidebarCollapse] = useSidebarCollapsed();
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
   const [errorMessage, setErrorMessage] = useState("");
   const [, startTransition] = useTransition();
 
@@ -192,9 +197,9 @@ export default function AdminDashboardPage() {
     }
   }, [session, userRole, activeTab, page, entityFilter, searchQuery]);
 
-  // Fetch Stats when Stats Tab Active
+  // Fetch Stats on load (also populates sidebar counts) or when Stats Tab Active
   useEffect(() => {
-    if (session?.user && userRole === UserRole.ADMIN && activeTab === "STATS" && !stats) {
+    if (session?.user && userRole === UserRole.ADMIN && !stats) {
       let isMounted = true;
       async function fetchStats() {
         setStatsLoading(true);
@@ -278,59 +283,103 @@ export default function AdminDashboardPage() {
 
   const hasLogFilters = entityFilter !== "ALL" || searchQuery.trim() !== "";
 
+  const sidebarCounts = stats
+    ? {
+        total: stats.totalReports,
+        inProgress:
+          (stats.reportsByStatus.IN_PROGRESS || 0) +
+          (stats.reportsByStatus.ASSIGNED || 0),
+        waiting: stats.reportsByStatus.WAITING_FOR_RESIDENT || 0,
+        resolved:
+          (stats.reportsByStatus.RESOLVED || 0) +
+          (stats.reportsByStatus.CLOSED || 0),
+      }
+    : undefined;
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F1F5F9] text-slate-900" dir="rtl">
-      {/* Top Navigation Bar */}
-      <header className="h-16 px-4 sm:px-6 lg:px-8 bg-white border-b border-slate-200/80 flex items-center justify-between sticky top-0 z-20 shadow-xs">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-2 group transition-opacity hover:opacity-90">
-            <MadinatyLogo variant="dark" priority className="h-8 w-auto object-contain" />
-          </Link>
-          <div className="h-5 w-[1px] bg-slate-200 mx-1 hidden sm:block" />
-          <span className="text-xs sm:text-sm font-bold text-slate-800 hidden sm:inline">مركز الرقابة والإدارة المركزية</span>
-        </div>
+    <div className="min-h-screen bg-[#F1F5F9] text-slate-900 overflow-x-clip" dir="rtl">
+      <DashboardSidebar
+        role={UserRole.ADMIN}
+        scopeTitle="محافظة الإسكندرية"
+        scopeSubtitle="مركز التدقيق والرقابة العامة"
+        userName={session.user.name || session.user.email}
+        userEmail={session.user.email}
+        activeView={activeTab === "STAFF" ? "STAFF" : "REPORTS"}
+        onSelectView={(v) => {
+          if (v === "STAFF") {
+            setActiveTab("STAFF");
+          } else {
+            router.push("/dashboard");
+          }
+        }}
+        onFilterChange={(st) => {
+          router.push(st ? `/dashboard?status=${encodeURIComponent(st)}` : "/dashboard");
+        }}
+        counts={sidebarCounts}
+        isCollapsed={sidebarCollapsed}
+        onToggleCollapse={handleToggleSidebarCollapse}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+      />
 
-        <div className="flex items-center gap-2.5">
-          <Link
-            href="/dashboard"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-cyan-50 hover:text-[#0891B2] hover:border-cyan-200 text-xs font-bold text-slate-700 transition-all shadow-xs"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-            </svg>
-            <span>لوحة التحكم</span>
-          </Link>
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
+          sidebarCollapsed ? "md:mr-20" : "md:mr-64"
+        }`}
+      >
+        {/* Top Navigation Bar */}
+        <header className="h-16 px-4 sm:px-6 lg:px-8 bg-white border-b border-slate-200/80 flex items-center justify-between sticky top-0 z-20 shadow-xs">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              className="md:hidden h-10 w-10 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:scale-90 touch-manipulation flex items-center justify-center transition-all cursor-pointer"
+              aria-label="فتح القائمة الجانبية"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
 
-          <NotificationBell variant="light" />
-
-          <Link
-            href="/settings"
-            title="الإعدادات والملف الشخصي"
-            className="flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-cyan-50/70 border border-slate-200/80 hover:border-cyan-200 px-2.5 py-1 text-xs transition-colors"
-          >
-            <div className="h-6 w-6 rounded-full bg-[#142D4E] text-white flex items-center justify-center font-bold text-[11px]">
-              {session.user.name?.[0]?.toUpperCase() || session.user.email?.[0]?.toUpperCase() || "أ"}
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
+                مركز الرقابة والإدارة المركزية
+              </h1>
+              <p className="text-[11px] text-slate-500 hidden sm:block">
+                سجل التدقيق ومؤشرات المنظومة ودليل الجهات
+              </p>
             </div>
-            <span className="font-semibold text-slate-800 hidden sm:inline max-w-[140px] truncate">
-              {session.user.name || session.user.email}
-            </span>
-          </Link>
+          </div>
 
-          <button
-            type="button"
-            onClick={async () => {
-              await signOut();
-              window.location.href = "/login";
-            }}
-            className="text-xs text-rose-600 hover:text-rose-700 font-bold px-2.5 py-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
-            title="تسجيل الخروج"
-          >
-            خروج
-          </button>
-        </div>
-      </header>
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-cyan-50 hover:text-[#0891B2] hover:border-cyan-200 text-xs font-bold text-slate-700 transition-all shadow-xs"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              </svg>
+              <span>لوحة التحكم</span>
+            </Link>
 
-      <main className="flex-1 container mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+            <NotificationBell variant="light" />
+
+            <Link
+              href="/settings"
+              title="الإعدادات والملف الشخصي"
+              className="flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-cyan-50/70 border border-slate-200/80 hover:border-cyan-200 px-2.5 py-1 text-xs transition-colors"
+            >
+              <div className="h-6 w-6 rounded-full bg-[#142D4E] text-white flex items-center justify-center font-bold text-[11px]">
+                {session.user.name?.[0]?.toUpperCase() || session.user.email?.[0]?.toUpperCase() || "أ"}
+              </div>
+              <span className="font-semibold text-slate-800 hidden sm:inline max-w-[140px] truncate">
+                {session.user.name || session.user.email}
+              </span>
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8 space-y-6">
         {/* Admin Hero Banner */}
         <div className="rounded-2xl bg-gradient-to-l from-[#0E7490] via-[#0891B2] to-[#142D4E] p-6 sm:p-7 text-white shadow-civic-2 relative overflow-hidden">
           <div className="absolute inset-0 opacity-10 pointer-events-none">
@@ -983,6 +1032,7 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </main>
+      </div>
     </div>
   );
 }

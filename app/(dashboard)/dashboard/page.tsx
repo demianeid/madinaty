@@ -6,7 +6,7 @@ import { useEffect, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { MadinatyLogo } from "@/components/ui/madinaty-logo";
-import { DashboardSidebar } from "@/components/dashboard/dashboard-sidebar";
+import { DashboardSidebar, useSidebarCollapsed } from "@/components/dashboard/dashboard-sidebar";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { REPORT_STATUS_METADATA } from "@/lib/reports/lifecycle";
 import { ReportStatus, UserRole } from "@prisma/client";
@@ -21,9 +21,11 @@ import type { AlexandriaSector } from "@prisma/client";
 // Dynamic import – Leaflet is SSR-incompatible
 const FieldMap = dynamic(
   () => import("@/components/dashboard/field-map").then((m) => ({ default: m.FieldMap })),
-  { ssr: false, loading: () => (
-    <Skeleton className="w-full h-[280px] sm:h-[360px] md:h-[400px] rounded-xl" />
-  )}
+  {
+    ssr: false, loading: () => (
+      <Skeleton className="w-full h-[280px] sm:h-[360px] md:h-[400px] rounded-xl" />
+    )
+  }
 );
 
 type ReportSummary = OpsReport;
@@ -63,9 +65,21 @@ export default function DashboardPage() {
   const [, startTransition] = useTransition();
 
   // Sidebar Controls for Staff/Admin
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, handleToggleSidebarCollapse] = useSidebarCollapsed();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [activeView, setActiveView] = useState<"REPORTS" | "STAFF">("REPORTS");
+
+  // Sync optional URL query filters (?status= / ?view=STAFF) on client mount
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const statusParam = params.get("status");
+    const viewParam = params.get("view");
+    if (!statusParam && viewParam !== "STAFF") return;
+    queueMicrotask(() => {
+      if (statusParam) setStatusFilter(statusParam);
+      if (viewParam === "STAFF") setActiveView("STAFF");
+    });
+  }, []);
   const [canManageSectorStaff, setCanManageSectorStaff] = useState(false);
   const [sectorTeamStats, setSectorTeamStats] = useState<{ total: number; active: number } | null>(null);
   const [staffContext, setStaffContext] = useState<{
@@ -96,7 +110,7 @@ export default function DashboardPage() {
           setCategories(data.categories);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       ignore = true;
     };
@@ -161,7 +175,7 @@ export default function DashboardPage() {
           setSectorTeamStats({ total: data.staff.length, active });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       alive = false;
     };
@@ -245,31 +259,31 @@ export default function DashboardPage() {
 
   const sectorDistrictBreakdown = isSectorAdmin
     ? visibleDistricts.map((d) => {
-        const dReports = reports.filter((r) => r.serviceAreaId === d.id);
-        const resolved = dReports.filter(
-          (r) => r.status === ReportStatus.RESOLVED || r.status === ReportStatus.CLOSED
-        ).length;
-        const inProgress = dReports.filter(
-          (r) => r.status === ReportStatus.IN_PROGRESS || r.status === ReportStatus.ASSIGNED
-        ).length;
-        return {
-          id: d.id,
-          nameAr: d.nameAr,
-          total: dReports.length,
-          resolved,
-          inProgress,
-        };
-      })
+      const dReports = reports.filter((r) => r.serviceAreaId === d.id);
+      const resolved = dReports.filter(
+        (r) => r.status === ReportStatus.RESOLVED || r.status === ReportStatus.CLOSED
+      ).length;
+      const inProgress = dReports.filter(
+        (r) => r.status === ReportStatus.IN_PROGRESS || r.status === ReportStatus.ASSIGNED
+      ).length;
+      return {
+        id: d.id,
+        nameAr: d.nameAr,
+        total: dReports.length,
+        resolved,
+        inProgress,
+      };
+    })
     : [];
 
   // Apply local overdue filter + sort order on displayed reports
   const displayedReports = (() => {
     let list = overdueOnly
       ? reports.filter((r) => {
-          const meta = REPORT_STATUS_METADATA[r.status];
-          if (!meta?.slaActive) return false;
-          return (nowMs - new Date(r.createdAt).getTime()) / (1000 * 60 * 60) > 48;
-        })
+        const meta = REPORT_STATUS_METADATA[r.status];
+        if (!meta?.slaActive) return false;
+        return (nowMs - new Date(r.createdAt).getTime()) / (1000 * 60 * 60) > 48;
+      })
       : reports;
 
     if (sortOrder === "oldest") {
@@ -283,48 +297,48 @@ export default function DashboardPage() {
   // Admin: Authority breakdown from reports
   const authorityBreakdown = role === UserRole.ADMIN
     ? Object.values(
-        reports.reduce<Record<string, { slug: string; name: string; total: number; resolved: number; inProgress: number }>>((acc, r) => {
-          const slug = r.authority?.slug || "__none__";
-          const name = r.authority?.nameAr || "غير محددة";
-          if (!acc[slug]) acc[slug] = { slug, name, total: 0, resolved: 0, inProgress: 0 };
-          acc[slug].total++;
-          if (r.status === ReportStatus.RESOLVED || r.status === ReportStatus.CLOSED) acc[slug].resolved++;
-          if (r.status === ReportStatus.IN_PROGRESS || r.status === ReportStatus.ASSIGNED) acc[slug].inProgress++;
-          return acc;
-        }, {})
-      ).sort((a, b) => b.total - a.total)
+      reports.reduce<Record<string, { slug: string; name: string; total: number; resolved: number; inProgress: number }>>((acc, r) => {
+        const slug = r.authority?.slug || "__none__";
+        const name = r.authority?.nameAr || "غير محددة";
+        if (!acc[slug]) acc[slug] = { slug, name, total: 0, resolved: 0, inProgress: 0 };
+        acc[slug].total++;
+        if (r.status === ReportStatus.RESOLVED || r.status === ReportStatus.CLOSED) acc[slug].resolved++;
+        if (r.status === ReportStatus.IN_PROGRESS || r.status === ReportStatus.ASSIGNED) acc[slug].inProgress++;
+        return acc;
+      }, {})
+    ).sort((a, b) => b.total - a.total)
     : [];
 
   // Admin: 4-Sector breakdown from reports
   const sectorBreakdown = role === UserRole.ADMIN
     ? (Object.keys(ALEXANDRIA_SECTORS) as AlexandriaSector[]).map((sectorKey) => {
-        const sectorReports = reports.filter((r) => r.sector === sectorKey);
-        const resolved = sectorReports.filter(
-          (r) => r.status === ReportStatus.RESOLVED || r.status === ReportStatus.CLOSED
-        ).length;
-        const inProgress = sectorReports.filter(
-          (r) => r.status === ReportStatus.IN_PROGRESS || r.status === ReportStatus.ASSIGNED
-        ).length;
-        return {
-          key: sectorKey,
-          label: ALEXANDRIA_SECTORS[sectorKey].labelAr,
-          short: ALEXANDRIA_SECTORS[sectorKey].shortAr,
-          total: sectorReports.length,
-          resolved,
-          inProgress,
-        };
-      })
+      const sectorReports = reports.filter((r) => r.sector === sectorKey);
+      const resolved = sectorReports.filter(
+        (r) => r.status === ReportStatus.RESOLVED || r.status === ReportStatus.CLOSED
+      ).length;
+      const inProgress = sectorReports.filter(
+        (r) => r.status === ReportStatus.IN_PROGRESS || r.status === ReportStatus.ASSIGNED
+      ).length;
+      return {
+        key: sectorKey,
+        label: ALEXANDRIA_SECTORS[sectorKey].labelAr,
+        short: ALEXANDRIA_SECTORS[sectorKey].shortAr,
+        total: sectorReports.length,
+        resolved,
+        inProgress,
+      };
+    })
     : [];
 
   const hasActiveFilters = Boolean(
     statusFilter ||
-      categoryFilter ||
-      districtFilter ||
-      sectorFilter ||
-      authorityFilter ||
-      overdueOnly ||
-      sortOrder !== "newest" ||
-      searchQuery.trim()
+    categoryFilter ||
+    districtFilter ||
+    sectorFilter ||
+    authorityFilter ||
+    overdueOnly ||
+    sortOrder !== "newest" ||
+    searchQuery.trim()
   );
 
   // Client-side table pagination (keeps KPIs & Map accurate across all fetched reports)
@@ -518,11 +532,10 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setOverdueOnly((v) => !v)}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-all cursor-pointer shrink-0 shadow-xs ${
-                  overdueOnly
-                    ? "border-rose-300 bg-rose-50 text-rose-700 ring-1 ring-rose-300"
-                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-all cursor-pointer shrink-0 shadow-xs ${overdueOnly
+                  ? "border-rose-300 bg-rose-50 text-rose-700 ring-1 ring-rose-300"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
               >
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -592,25 +605,24 @@ export default function DashboardPage() {
                       {report.publicReference}
                     </span>
                     <span
-                      className={`badge-civic-pill text-[10px] ${
-                        report.status === ReportStatus.NEW
-                          ? "badge-status-new"
-                          : report.status === ReportStatus.UNDER_REVIEW
+                      className={`badge-civic-pill text-[10px] ${report.status === ReportStatus.NEW
+                        ? "badge-status-new"
+                        : report.status === ReportStatus.UNDER_REVIEW
                           ? "badge-status-under-review"
                           : report.status === ReportStatus.ASSIGNED
-                          ? "badge-status-assigned"
-                          : report.status === ReportStatus.IN_PROGRESS
-                          ? "badge-status-in-progress"
-                          : report.status === ReportStatus.WAITING_FOR_RESIDENT
-                          ? "badge-workflow-condition"
-                          : report.status === ReportStatus.RESOLVED
-                          ? "badge-status-resolved"
-                          : report.status === ReportStatus.CLOSED
-                          ? "badge-status-closed"
-                          : report.status === ReportStatus.CLOSED_NO_RESPONSE
-                          ? "badge-status-closed-no-response"
-                          : "badge-status-rejected"
-                      }`}
+                            ? "badge-status-assigned"
+                            : report.status === ReportStatus.IN_PROGRESS
+                              ? "badge-status-in-progress"
+                              : report.status === ReportStatus.WAITING_FOR_RESIDENT
+                                ? "badge-workflow-condition"
+                                : report.status === ReportStatus.RESOLVED
+                                  ? "badge-status-resolved"
+                                  : report.status === ReportStatus.CLOSED
+                                    ? "badge-status-closed"
+                                    : report.status === ReportStatus.CLOSED_NO_RESPONSE
+                                      ? "badge-status-closed-no-response"
+                                      : "badge-status-rejected"
+                        }`}
                     >
                       {meta?.labelAr || report.status}
                     </span>
@@ -623,8 +635,8 @@ export default function DashboardPage() {
                   {report.addressText && (
                     <div className="flex items-center gap-1 mt-1">
                       <svg className="w-3 h-3 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                       </svg>
                       <span className="text-[10px] text-slate-500 truncate">{report.addressText}</span>
                     </div>
@@ -689,8 +701,8 @@ export default function DashboardPage() {
                           {report.addressText && (
                             <div className="flex items-center gap-1 mt-1">
                               <svg className="w-3 h-3 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                               </svg>
                               <span className="text-[10px] text-slate-500 truncate max-w-[200px]">{report.addressText}</span>
                             </div>
@@ -708,25 +720,24 @@ export default function DashboardPage() {
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="space-y-1.5">
                           <span
-                            className={`badge-civic-pill text-[11px] ${
-                              report.status === ReportStatus.NEW
-                                ? "badge-status-new"
-                                : report.status === ReportStatus.UNDER_REVIEW
+                            className={`badge-civic-pill text-[11px] ${report.status === ReportStatus.NEW
+                              ? "badge-status-new"
+                              : report.status === ReportStatus.UNDER_REVIEW
                                 ? "badge-status-under-review"
                                 : report.status === ReportStatus.ASSIGNED
-                                ? "badge-status-assigned"
-                                : report.status === ReportStatus.IN_PROGRESS
-                                ? "badge-status-in-progress"
-                                : report.status === ReportStatus.WAITING_FOR_RESIDENT
-                                ? "badge-workflow-condition"
-                                : report.status === ReportStatus.RESOLVED
-                                ? "badge-status-resolved"
-                                : report.status === ReportStatus.CLOSED
-                                ? "badge-status-closed"
-                                : report.status === ReportStatus.CLOSED_NO_RESPONSE
-                                ? "badge-status-closed-no-response"
-                                : "badge-status-rejected"
-                            }`}
+                                  ? "badge-status-assigned"
+                                  : report.status === ReportStatus.IN_PROGRESS
+                                    ? "badge-status-in-progress"
+                                    : report.status === ReportStatus.WAITING_FOR_RESIDENT
+                                      ? "badge-workflow-condition"
+                                      : report.status === ReportStatus.RESOLVED
+                                        ? "badge-status-resolved"
+                                        : report.status === ReportStatus.CLOSED
+                                          ? "badge-status-closed"
+                                          : report.status === ReportStatus.CLOSED_NO_RESPONSE
+                                            ? "badge-status-closed-no-response"
+                                            : "badge-status-rejected"
+                              }`}
                           >
                             {meta?.labelAr || report.status}
                           </span>
@@ -735,16 +746,14 @@ export default function DashboardPage() {
                             <div className="flex items-center gap-1 max-w-[110px]" title="مراحل التقدم: تسجيل ← تنفيذ ← إصلاح">
                               <span className="h-1 flex-1 rounded-full bg-[#0891B2]" />
                               <span
-                                className={`h-1 flex-1 rounded-full ${
-                                  report.status !== ReportStatus.NEW ? "bg-[#0891B2]" : "bg-slate-200"
-                                }`}
+                                className={`h-1 flex-1 rounded-full ${report.status !== ReportStatus.NEW ? "bg-[#0891B2]" : "bg-slate-200"
+                                  }`}
                               />
                               <span
-                                className={`h-1 flex-1 rounded-full ${
-                                  report.status === ReportStatus.RESOLVED || report.status === ReportStatus.CLOSED
-                                    ? "bg-emerald-500"
-                                    : "bg-slate-200"
-                                }`}
+                                className={`h-1 flex-1 rounded-full ${report.status === ReportStatus.RESOLVED || report.status === ReportStatus.CLOSED
+                                  ? "bg-emerald-500"
+                                  : "bg-slate-200"
+                                  }`}
                               />
                             </div>
                           )}
@@ -797,11 +806,10 @@ export default function DashboardPage() {
                   key={num}
                   type="button"
                   onClick={() => setCurrentPage(num)}
-                  className={`min-w-[32px] h-8 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer ${
-                    safePage === num
-                      ? "bg-[#0891B2] text-white shadow-xs"
-                      : "border border-slate-200 bg-white text-slate-700 hover:bg-cyan-50 hover:text-[#0891B2] hover:border-cyan-200"
-                  }`}
+                  className={`min-w-[32px] h-8 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer ${safePage === num
+                    ? "bg-[#0891B2] text-white shadow-xs"
+                    : "border border-slate-200 bg-white text-slate-700 hover:bg-cyan-50 hover:text-[#0891B2] hover:border-cyan-200"
+                    }`}
                 >
                   {num}
                 </button>
@@ -838,11 +846,28 @@ export default function DashboardPage() {
               ? staffContext.membershipRole === "AUTHORITY_ADMIN"
                 ? "مدير القطاع"
                 : staffContext.membershipRole === "TRIAGE"
-                ? "منسق فرز"
-                : staffContext.membershipRole === "OPERATOR"
-                ? "فني ميداني"
-                : undefined
+                  ? "منسق فرز"
+                  : staffContext.membershipRole === "OPERATOR"
+                    ? "فني ميداني"
+                    : undefined
               : undefined
+          }
+          scopeTitle={
+            role === UserRole.ADMIN
+              ? "محافظة الإسكندرية"
+              : staffContext?.authorityName
+          }
+          scopeSubtitle={
+            role === UserRole.ADMIN
+              ? "الإشراف العام • كافة الجهات"
+              : staffContext?.sector
+                ? [
+                  ALEXANDRIA_SECTORS[staffContext.sector]?.labelAr,
+                  staffContext.assignedAreaName,
+                ]
+                  .filter(Boolean)
+                  .join(" • ")
+                : staffContext?.assignedAreaName || undefined
           }
           userName={session.user.name || session.user.email}
           userEmail={session.user.email}
@@ -861,16 +886,15 @@ export default function DashboardPage() {
             resolved: resolvedCount,
           }}
           isCollapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+          onToggleCollapse={handleToggleSidebarCollapse}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
         {/* Main Operational Workspace */}
         <div
-          className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
-            sidebarCollapsed ? "md:mr-20" : "md:mr-64"
-          }`}
+          className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${sidebarCollapsed ? "md:mr-20" : "md:mr-64"
+            }`}
         >
           {/* Top Operational Bar */}
           <header className="h-16 px-4 sm:px-6 lg:px-8 bg-white border-b border-slate-200/80 flex items-center justify-between sticky top-0 z-20 shadow-xs">
@@ -942,9 +966,8 @@ export default function DashboardPage() {
                 title="الإعدادات والملف الشخصي"
                 className="flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-cyan-50/70 border border-slate-200/80 hover:border-cyan-200 px-2.5 py-1 text-xs transition-colors"
               >
-                <div className={`h-6 w-6 rounded-full flex items-center justify-center font-bold text-[11px] text-white ${
-                  role === UserRole.ADMIN ? "bg-[#142D4E]" : "bg-[#0891B2]"
-                }`}>
+                <div className={`h-6 w-6 rounded-full flex items-center justify-center font-bold text-[11px] text-white ${role === UserRole.ADMIN ? "bg-[#142D4E]" : "bg-[#0891B2]"
+                  }`}>
                   {session.user.name?.[0]?.toUpperCase() || "م"}
                 </div>
                 <span className="font-semibold text-slate-700 hidden sm:inline truncate max-w-[140px]">
@@ -956,10 +979,10 @@ export default function DashboardPage() {
                       ? staffContext.membershipRole === "AUTHORITY_ADMIN"
                         ? "مدير القطاع"
                         : staffContext.membershipRole === "TRIAGE"
-                        ? "منسق فرز"
-                        : staffContext.membershipRole === "OPERATOR"
-                        ? "فني ميداني"
-                        : roleLabels[role]
+                          ? "منسق فرز"
+                          : staffContext.membershipRole === "OPERATOR"
+                            ? "فني ميداني"
+                            : roleLabels[role]
                       : roleLabels[role]}
                   </span>
                 )}
@@ -973,594 +996,576 @@ export default function DashboardPage() {
               <StaffManagementPanel />
             ) : (
               <>
-            {/* ══ ADMIN: نظرة عامة على المنظومة (بانر خاص بالمدير) ══ */}
-            {role === UserRole.ADMIN && (
-              <div className="rounded-2xl bg-gradient-to-l from-[#0E7490] via-[#0891B2] to-[#142D4E] p-5 sm:p-6 text-white shadow-civic-2 overflow-hidden relative">
-                {/* Background pattern */}
-                <div className="absolute inset-0 opacity-10 pointer-events-none">
-                  <div className="absolute top-0 left-0 w-64 h-64 rounded-full bg-white -translate-x-1/2 -translate-y-1/2" />
-                  <div className="absolute bottom-0 right-0 w-48 h-48 rounded-full bg-cyan-300 translate-x-1/2 translate-y-1/2" />
-                </div>
-
-                <div className="relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2 mb-2 flex-wrap">
-                      <svg className="w-5 h-5 text-cyan-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                      </svg>
-                      <span className="text-xs font-bold text-cyan-100 uppercase tracking-widest">
-                        نظرة عامة على المنظومة
-                      </span>
+                {/* ══ ADMIN: نظرة عامة على المنظومة (بانر خاص بالمدير) ══ */}
+                {role === UserRole.ADMIN && (
+                  <div className="rounded-2xl bg-gradient-to-l from-[#0E7490] via-[#0891B2] to-[#142D4E] p-5 sm:p-6 text-white shadow-civic-2 overflow-hidden relative">
+                    {/* Background pattern */}
+                    <div className="absolute inset-0 opacity-10 pointer-events-none">
+                      <div className="absolute top-0 left-0 w-64 h-64 rounded-full bg-white -translate-x-1/2 -translate-y-1/2" />
+                      <div className="absolute bottom-0 right-0 w-48 h-48 rounded-full bg-cyan-300 translate-x-1/2 translate-y-1/2" />
                     </div>
-                    <h2 className="text-lg sm:text-2xl font-black text-white leading-tight">
-                      محافظة الإسكندرية
-                    </h2>
-                    <p className="text-sm text-cyan-100/85 mt-1">
-                      {session.user.name || session.user.email} — مدير المنظومة العام
-                    </p>
-                  </div>
 
-                  {/* Quick authority stats pills */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-3.5 py-2">
-                      <svg className="w-4 h-4 text-cyan-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                      </svg>
-                      <span className="text-lg font-black text-white font-mono">6</span>
-                      <span className="text-[11px] text-cyan-100 font-medium">جهات مختصة</span>
-                    </div>
-                    <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-3.5 py-2">
-                      <svg className="w-4 h-4 text-cyan-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                      <span className="text-lg font-black text-white font-mono">4</span>
-                      <span className="text-[11px] text-cyan-100 font-medium">قطاعات</span>
-                    </div>
-                    <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-3.5 py-2">
-                      <svg className="w-4 h-4 text-cyan-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-                      </svg>
-                      <span className="text-lg font-black text-white font-mono">10</span>
-                      <span className="text-[11px] text-cyan-100 font-medium">أحياء إدارية</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Metric Summary Ribbon */}
-            <div className={`grid gap-2.5 sm:gap-4 ${role === UserRole.ADMIN ? "grid-cols-2 lg:grid-cols-5" : "grid-cols-2 lg:grid-cols-4"}`}>
-              {/* Card 1: Total */}
-              <button
-                type="button"
-                onClick={() => { setStatusFilter(""); setActiveView("REPORTS"); }}
-                className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer relative overflow-hidden group ${
-                  statusFilter === "" && activeView === "REPORTS"
-                    ? role === UserRole.ADMIN
-                      ? "border-[#0E7490] bg-cyan-50/70 shadow-sm ring-2 ring-[#0E7490]/25"
-                      : "border-[#0891B2] bg-cyan-50/70 shadow-sm ring-2 ring-[#0891B2]/30"
-                    : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className={`text-[11px] sm:text-xs font-bold ${
-                    statusFilter === "" && activeView === "REPORTS"
-                      ? role === UserRole.ADMIN ? "text-[#142D4E]" : "text-slate-500"
-                      : "text-slate-500"
-                  }`}>إجمالي البلاغات</span>
-                  <div className={`h-7 w-7 rounded-lg flex items-center justify-center transition-colors ${
-                    statusFilter === "" && activeView === "REPORTS"
-                      ? role === UserRole.ADMIN ? "bg-[#142D4E] text-white" : "bg-[#0891B2] text-white"
-                      : "bg-slate-100 text-slate-500"
-                  }`}>
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                    </svg>
-                  </div>
-                </div>
-                <p className="text-xl sm:text-2xl font-black text-slate-900 mt-2 font-mono">{totalCount}</p>
-              </button>
-
-              {/* Card 2: New (Admin only - shows NEW separately) */}
-              {role === UserRole.ADMIN && (
-                <button
-                  type="button"
-                  onClick={() => { setStatusFilter("NEW"); setActiveView("REPORTS"); }}
-                  className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${
-                    statusFilter === "NEW"
-                      ? "border-sky-400 bg-sky-50/80 shadow-sm ring-2 ring-sky-400/40"
-                      : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] sm:text-xs font-bold text-sky-700">جديد — قيد التعيين</span>
-                    <div className={`h-7 w-7 rounded-lg flex items-center justify-center ${
-                      statusFilter === "NEW" ? "bg-sky-600 text-white" : "bg-sky-50 text-sky-600"
-                    }`}>
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                      </svg>
-                    </div>
-                  </div>
-                  <p className="text-xl sm:text-2xl font-black text-sky-900 mt-2 font-mono">{newCount}</p>
-                </button>
-              )}
-
-              {/* Card 3: In Progress */}
-              <button
-                type="button"
-                onClick={() => { setStatusFilter("IN_PROGRESS"); setActiveView("REPORTS"); }}
-                className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${
-                  statusFilter === "IN_PROGRESS"
-                    ? "border-indigo-400 bg-indigo-50/80 shadow-sm ring-2 ring-indigo-400/40"
-                    : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] sm:text-xs font-bold text-indigo-700">قيد العمل الميداني</span>
-                  <div className={`h-7 w-7 rounded-lg flex items-center justify-center ${
-                    statusFilter === "IN_PROGRESS" ? "bg-indigo-600 text-white" : "bg-indigo-50 text-indigo-600"
-                  }`}>
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z" />
-                    </svg>
-                  </div>
-                </div>
-                <p className="text-xl sm:text-2xl font-black text-indigo-900 mt-2 font-mono">{inProgressCount}</p>
-              </button>
-
-              {/* Card 4: Waiting */}
-              <button
-                type="button"
-                onClick={() => { setStatusFilter("WAITING_FOR_RESIDENT"); setActiveView("REPORTS"); }}
-                className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${
-                  statusFilter === "WAITING_FOR_RESIDENT"
-                    ? "border-amber-400 bg-amber-50/80 shadow-sm ring-2 ring-amber-400/40"
-                    : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] sm:text-xs font-bold text-amber-800">بانتظار رد المواطن</span>
-                  <div className={`h-7 w-7 rounded-lg flex items-center justify-center ${
-                    statusFilter === "WAITING_FOR_RESIDENT" ? "bg-amber-600 text-white" : "bg-amber-50 text-amber-600"
-                  }`}>
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                </div>
-                <p className="text-xl sm:text-2xl font-black text-amber-900 mt-2 font-mono">{waitingCount}</p>
-              </button>
-
-              {/* Card 5: Resolved */}
-              <button
-                type="button"
-                onClick={() => { setStatusFilter("RESOLVED"); setActiveView("REPORTS"); }}
-                className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${
-                  statusFilter === "RESOLVED"
-                    ? "border-emerald-400 bg-emerald-50/80 shadow-sm ring-2 ring-emerald-400/40"
-                    : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] sm:text-xs font-bold text-emerald-800">تمت المعالجة والإصلاح</span>
-                  <div className={`h-7 w-7 rounded-lg flex items-center justify-center ${
-                    statusFilter === "RESOLVED" ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-600"
-                  }`}>
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                </div>
-                <p className="text-xl sm:text-2xl font-black text-emerald-900 mt-2 font-mono">{resolvedCount}</p>
-              </button>
-            </div>
-
-            {/* ══ SECTOR ADMIN: Sector KPIs & District Breakdown ══ */}
-            {isSectorAdmin && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4">
-                  {/* Sector KPI 1: Resolution Rate */}
-                  <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-500 block">نسبة إنجاز القطاع</span>
-                      <div className="flex items-baseline gap-1.5 mt-1">
-                        <span className="text-xl sm:text-2xl font-black text-[#0891B2] font-mono">{resolutionRate}%</span>
-                        <span className="text-[10px] text-slate-400 font-medium">({resolvedCount}/{totalCount})</span>
+                    <div className="relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2 mb-2 flex-wrap">
+                          <svg className="w-5 h-5 text-cyan-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                          </svg>
+                          <span className="text-xs font-bold text-cyan-100 uppercase tracking-widest">
+                            نظرة عامة على المنظومة
+                          </span>
+                        </div>
+                        <h2 className="text-lg sm:text-2xl font-black text-white leading-tight">
+                          محافظة الإسكندرية
+                        </h2>
+                        <p className="text-sm text-cyan-100/85 mt-1">
+                          {session.user.name || session.user.email} — مدير المنظومة العام
+                        </p>
                       </div>
-                    </div>
-                    <div className="h-9 w-9 rounded-xl bg-cyan-50 border border-cyan-100 text-[#0891B2] flex items-center justify-center shrink-0">
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                  </div>
 
-                  {/* Sector KPI 2: Overdue SLA (>48h) */}
-                  <button
-                    type="button"
-                    onClick={() => setOverdueOnly((v) => !v)}
-                    className={`text-right rounded-2xl border p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                      overdueOnly
-                        ? "border-rose-300 bg-rose-50/70 ring-2 ring-rose-300/40"
-                        : "border-slate-200/90 bg-white hover:border-slate-300"
-                    }`}
-                  >
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-500 block">بلاغات متأخرة (+48س)</span>
-                      <div className="flex items-baseline gap-1.5 mt-1">
-                        <span className={`text-xl sm:text-2xl font-black font-mono ${overdueSlaCount > 0 ? "text-rose-600" : "text-slate-900"}`}>
-                          {overdueSlaCount}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-medium">
-                          {overdueOnly ? "تصفية مفعّلة" : "اضغط للتصفية"}
-                        </span>
+                      {/* Quick authority stats pills */}
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-3.5 py-2">
+                          <svg className="w-4 h-4 text-cyan-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                          </svg>
+                          <span className="text-lg font-black text-white font-mono">6</span>
+                          <span className="text-[11px] text-cyan-100 font-medium">جهات مختصة</span>
+                        </div>
+                        <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-3.5 py-2">
+                          <svg className="w-4 h-4 text-cyan-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                          </svg>
+                          <span className="text-lg font-black text-white font-mono">4</span>
+                          <span className="text-[11px] text-cyan-100 font-medium">قطاعات</span>
+                        </div>
+                        <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-3.5 py-2">
+                          <svg className="w-4 h-4 text-cyan-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+                          </svg>
+                          <span className="text-lg font-black text-white font-mono">10</span>
+                          <span className="text-[11px] text-cyan-100 font-medium">أحياء إدارية</span>
+                        </div>
                       </div>
-                    </div>
-                    <div className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
-                      overdueSlaCount > 0 ? "bg-rose-50 border border-rose-100 text-rose-600" : "bg-slate-50 text-slate-400"
-                    }`}>
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                  </button>
-
-                  {/* Sector KPI 3: Active Sector Team */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveView("STAFF")}
-                    className="text-right rounded-2xl border border-slate-200/90 bg-white hover:border-cyan-300 p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3 transition-all cursor-pointer"
-                  >
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-500 block">فريق القطاع النشط</span>
-                      <div className="flex items-baseline gap-1.5 mt-1">
-                        <span className="text-xl sm:text-2xl font-black text-[#142D4E] font-mono">
-                          {sectorTeamStats ? sectorTeamStats.active : "—"}
-                        </span>
-                        <span className="text-[10px] text-[#0891B2] font-bold">
-                          {sectorTeamStats ? `من ${sectorTeamStats.total} • إدارة الفريق ←` : "إدارة الفريق ←"}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-9 w-9 rounded-xl bg-slate-100 text-[#142D4E] flex items-center justify-center shrink-0">
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                    </div>
-                  </button>
-                </div>
-
-                {/* District Breakdown inside Sector */}
-                {sectorDistrictBreakdown.length > 0 && (
-                  <div className="rounded-2xl border border-slate-200/90 bg-white shadow-civic-1 overflow-hidden">
-                    <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
-                      <h2 className="text-xs font-bold text-[#142D4E] flex items-center gap-2">
-                        <svg className="w-4 h-4 text-[#0891B2]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                        </svg>
-                        توزيع بلاغات القطاع حسب الأحياء
-                      </h2>
-                      {districtFilter ? (
-                        <button
-                          type="button"
-                          onClick={() => setDistrictFilter("")}
-                          className="text-[11px] font-bold text-[#0891B2] hover:underline cursor-pointer"
-                        >
-                          عرض كل الأحياء ✕
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 font-mono">
-                          {sectorDistrictBreakdown.length} أحياء
-                        </span>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-slate-100">
-                      {sectorDistrictBreakdown.map((d) => {
-                        const pct = d.total > 0 ? Math.round((d.resolved / d.total) * 100) : 0;
-                        const isSelected = districtFilter === d.id;
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            onClick={() => setDistrictFilter((prev) => (prev === d.id ? "" : d.id))}
-                            className={`text-right p-4 transition-colors cursor-pointer space-y-2 ${
-                              isSelected ? "bg-cyan-50/80" : "hover:bg-slate-50/70"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className={`text-xs font-bold ${isSelected ? "text-[#0891B2]" : "text-slate-800"}`}>
-                                {d.nameAr}
-                              </span>
-                              <span className="text-xs font-mono font-black text-slate-900 bg-slate-100 px-2 py-0.5 rounded-md">
-                                {d.total}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-[#0891B2] rounded-full transition-all"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                              <span className="text-[10px] text-slate-500 font-mono shrink-0">{pct}% منجز</span>
-                            </div>
-                          </button>
-                        );
-                      })}
                     </div>
                   </div>
                 )}
-              </div>
-            )}
 
-            {/* ══ ADMIN: Executive KPIs Strip ══ */}
-            {role === UserRole.ADMIN && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4">
-                {/* KPI 1: Resolution Rate */}
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold text-slate-500 block">نسبة الإنجاز الكلية</span>
-                    <div className="flex items-baseline gap-1.5 mt-1">
-                      <span className="text-xl sm:text-2xl font-black text-[#0891B2] font-mono">{resolutionRate}%</span>
-                      <span className="text-[10px] text-slate-400 font-medium">({resolvedCount}/{totalCount})</span>
-                    </div>
-                  </div>
-                  <div className="h-9 w-9 rounded-xl bg-cyan-50 border border-cyan-100 text-[#0891B2] flex items-center justify-center shrink-0">
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                </div>
-
-                {/* KPI 2: Overdue SLA (>48h) */}
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold text-slate-500 block">متأخرة (+48 ساعة)</span>
-                    <div className="flex items-baseline gap-1.5 mt-1">
-                      <span className={`text-xl sm:text-2xl font-black font-mono ${overdueSlaCount > 0 ? "text-rose-600" : "text-slate-900"}`}>
-                        {overdueSlaCount}
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-medium">تجاوزت المهلة</span>
-                    </div>
-                  </div>
-                  <div className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
-                    overdueSlaCount > 0 ? "bg-rose-50 border border-rose-100 text-rose-600" : "bg-slate-50 text-slate-400"
-                  }`}>
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                </div>
-
-                {/* KPI 4: Rejected / Closed No Response */}
-                <button
-                  type="button"
-                  onClick={() => { setStatusFilter(ReportStatus.REJECTED); setActiveView("REPORTS"); }}
-                  className={`text-right rounded-2xl border p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                    statusFilter === ReportStatus.REJECTED
-                      ? "border-rose-400 bg-rose-50/70 ring-2 ring-rose-400/30"
-                      : "border-slate-200/90 bg-white hover:border-slate-300"
-                  }`}
-                >
-                  <div>
-                    <span className="text-[11px] font-bold text-slate-500 block">مرفوضة / منتهية</span>
-                    <div className="flex items-baseline gap-1.5 mt-1">
-                      <span className="text-xl sm:text-2xl font-black text-slate-900 font-mono">{closedOrRejectedCount}</span>
-                      <span className="text-[10px] text-slate-400 font-medium">خارج التنفيذ</span>
-                    </div>
-                  </div>
-                  <div className="h-9 w-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                    </svg>
-                  </div>
-                </button>
-              </div>
-            )}
-
-            {/* ══ ADMIN: Dual Interactive Breakdown (Authorities + 4 Sectors) ══ */}
-            {role === UserRole.ADMIN && (authorityBreakdown.length > 0 || sectorBreakdown.length > 0) && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {/* Column 1: Authority Breakdown */}
-                <div className="rounded-2xl border border-slate-200/90 bg-white shadow-civic-1 overflow-hidden">
-                  <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
-                    <h2 className="text-xs font-bold text-[#142D4E] flex items-center gap-2">
-                      <svg className="w-4 h-4 text-[#0891B2]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                      </svg>
-                      توزيع البلاغات بحسب الجهة المختصة
-                    </h2>
-                    {authorityFilter ? (
-                      <button
-                        type="button"
-                        onClick={() => setAuthorityFilter("")}
-                        className="text-[11px] font-bold text-[#0891B2] hover:underline cursor-pointer"
-                      >
-                        عرض الكل ✕
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 font-mono">{authorityBreakdown.length} جهة</span>
-                    )}
-                  </div>
-                  <div className="divide-y divide-slate-100">
-                    {authorityBreakdown.slice(0, 6).map((auth) => {
-                      const resolvedPct = auth.total > 0 ? Math.round((auth.resolved / auth.total) * 100) : 0;
-                      const isSelected = authorityFilter === auth.slug && auth.slug !== "__none__";
-                      return (
-                        <button
-                          key={auth.slug}
-                          type="button"
-                          onClick={() => {
-                            if (auth.slug === "__none__") return;
-                            setAuthorityFilter((prev) => (prev === auth.slug ? "" : auth.slug));
-                          }}
-                          className={`w-full text-right flex items-center gap-4 px-5 py-3 transition-colors cursor-pointer ${
-                            isSelected ? "bg-cyan-50/80" : "hover:bg-slate-50/70"
-                          }`}
-                        >
-                          <div className="flex-1 min-w-0">
-                            <p className={`text-xs font-bold truncate ${isSelected ? "text-[#0891B2]" : "text-slate-800"}`}>
-                              {auth.name}
-                            </p>
-                            <div className="mt-1.5 flex items-center gap-2">
-                              <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-[#0891B2] rounded-full transition-all"
-                                  style={{ width: `${resolvedPct}%` }}
-                                />
-                              </div>
-                              <span className="text-[10px] text-slate-500 font-mono shrink-0">{resolvedPct}% منجز</span>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="flex gap-1">
-                              {auth.inProgress > 0 && (
-                                <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80 px-1.5 py-0.5 rounded">
-                                  {auth.inProgress} جاري
-                                </span>
-                              )}
-                              {auth.resolved > 0 && (
-                                <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 px-1.5 py-0.5 rounded">
-                                  {auth.resolved} منجز
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-xs font-mono font-black text-slate-900 w-7 text-center bg-slate-100 rounded-md py-0.5">
-                              {auth.total}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Column 2: 4 Sectors Breakdown */}
-                <div className="rounded-2xl border border-slate-200/90 bg-white shadow-civic-1 overflow-hidden">
-                  <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
-                    <h2 className="text-xs font-bold text-[#142D4E] flex items-center gap-2">
-                      <svg className="w-4 h-4 text-[#0891B2]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                      توزيع البلاغات بحسب القطاعات الأربعة
-                    </h2>
-                    {sectorFilter ? (
-                      <button
-                        type="button"
-                        onClick={() => setSectorFilter("")}
-                        className="text-[11px] font-bold text-[#0891B2] hover:underline cursor-pointer"
-                      >
-                        عرض الكل ✕
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 font-mono">4 قطاعات</span>
-                    )}
-                  </div>
-                  <div className="divide-y divide-slate-100">
-                    {sectorBreakdown.map((sec) => {
-                      const sharePct = totalCount > 0 ? Math.round((sec.total / totalCount) * 100) : 0;
-                      const isSelected = sectorFilter === sec.key;
-                      return (
-                        <button
-                          key={sec.key}
-                          type="button"
-                          onClick={() => setSectorFilter((prev) => (prev === sec.key ? "" : sec.key))}
-                          className={`w-full text-right flex items-center gap-4 px-5 py-3 transition-colors cursor-pointer ${
-                            isSelected ? "bg-cyan-50/80" : "hover:bg-slate-50/70"
-                          }`}
-                        >
-                          <div className="flex-1 min-w-0">
-                            <p className={`text-xs font-bold truncate ${isSelected ? "text-[#0891B2]" : "text-slate-800"}`}>
-                              {sec.label}
-                            </p>
-                            <div className="mt-1.5 flex items-center gap-2">
-                              <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-[#142D4E] rounded-full transition-all"
-                                  style={{ width: `${sharePct}%` }}
-                                />
-                              </div>
-                              <span className="text-[10px] text-slate-500 font-mono shrink-0">{sharePct}% من الإجمالي</span>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="flex gap-1">
-                              {sec.inProgress > 0 && (
-                                <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80 px-1.5 py-0.5 rounded">
-                                  {sec.inProgress} جاري
-                                </span>
-                              )}
-                              {sec.resolved > 0 && (
-                                <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 px-1.5 py-0.5 rounded">
-                                  {sec.resolved} منجز
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-xs font-mono font-black text-slate-900 w-7 text-center bg-slate-100 rounded-md py-0.5">
-                              {sec.total}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ── الخريطة الميدانية التفاعلية ── */}
-            <section id="field-map" className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-civic-1">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <div className="h-7 w-7 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center">
-                    <svg className="h-4 w-4 text-[#0891B2]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 20.25l-6.75-6.75a1.5 1.5 0 010-2.12L9 4.5m6 15.75l6.75-6.75a1.5 1.5 0 000-2.12L15 4.5" />
-                      <circle cx="12" cy="10" r="2.25" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </div>
-                  <div>
-                    <h2 className="text-xs sm:text-sm font-bold text-slate-900">الخريطة الميدانية</h2>
-                    <p className="text-[10px] sm:text-[11px] text-slate-500">التوزيع الجغرافي للبلاغات على خريطة مدينتي</p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setMapVisible((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-cyan-50 hover:text-[#0891B2] hover:border-cyan-200 px-3 py-1.5 text-xs font-bold text-slate-700 transition-all cursor-pointer shadow-xs"
-                >
-                  <svg
-                    className={`h-3.5 w-3.5 transition-transform duration-200 ${mapVisible ? "rotate-0" : "rotate-180"}`}
-                    fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}
+                {/* Metric Summary Ribbon */}
+                <div className={`grid gap-2.5 sm:gap-4 ${role === UserRole.ADMIN ? "grid-cols-2 lg:grid-cols-5" : "grid-cols-2 lg:grid-cols-4"}`}>
+                  {/* Card 1: Total */}
+                  <button
+                    type="button"
+                    onClick={() => { setStatusFilter(""); setActiveView("REPORTS"); }}
+                    className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer relative overflow-hidden group ${statusFilter === "" && activeView === "REPORTS"
+                      ? role === UserRole.ADMIN
+                        ? "border-[#0E7490] bg-cyan-50/70 shadow-sm ring-2 ring-[#0E7490]/25"
+                        : "border-[#0891B2] bg-cyan-50/70 shadow-sm ring-2 ring-[#0891B2]/30"
+                      : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
+                      }`}
                   >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
-                  </svg>
-                  <span>{mapVisible ? "إخفاء الخريطة" : "عرض الخريطة"}</span>
-                </button>
-              </div>
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[11px] sm:text-xs font-bold ${statusFilter === "" && activeView === "REPORTS"
+                        ? role === UserRole.ADMIN ? "text-[#142D4E]" : "text-slate-500"
+                        : "text-slate-500"
+                        }`}>إجمالي البلاغات</span>
+                      <div className={`h-7 w-7 rounded-lg flex items-center justify-center transition-colors ${statusFilter === "" && activeView === "REPORTS"
+                        ? role === UserRole.ADMIN ? "bg-[#142D4E] text-white" : "bg-[#0891B2] text-white"
+                        : "bg-slate-100 text-slate-500"
+                        }`}>
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                        </svg>
+                      </div>
+                    </div>
+                    <p className="text-xl sm:text-2xl font-black text-slate-900 mt-2 font-mono">{totalCount}</p>
+                  </button>
 
-              {mapVisible && (
-                <div className="rounded-xl overflow-hidden border border-slate-200/80">
-                  <FieldMap
-                    reports={reports.filter(
-                      (r): r is FieldMapReport & typeof r =>
-                        typeof r.latitude === "number" && typeof r.longitude === "number"
-                    ) as FieldMapReport[]}
-                    height="360px"
-                    onSelectReport={(rep) => setPreviewReport(rep as unknown as OpsReport)}
-                    hoveredReportId={hoveredReportId}
-                    selectedReportId={previewReport?.id}
-                  />
+                  {/* Card 2: New (Admin only - shows NEW separately) */}
+                  {role === UserRole.ADMIN && (
+                    <button
+                      type="button"
+                      onClick={() => { setStatusFilter("NEW"); setActiveView("REPORTS"); }}
+                      className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${statusFilter === "NEW"
+                        ? "border-sky-400 bg-sky-50/80 shadow-sm ring-2 ring-sky-400/40"
+                        : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
+                        }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] sm:text-xs font-bold text-sky-700">جديد — قيد التعيين</span>
+                        <div className={`h-7 w-7 rounded-lg flex items-center justify-center ${statusFilter === "NEW" ? "bg-sky-600 text-white" : "bg-sky-50 text-sky-600"
+                          }`}>
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                          </svg>
+                        </div>
+                      </div>
+                      <p className="text-xl sm:text-2xl font-black text-sky-900 mt-2 font-mono">{newCount}</p>
+                    </button>
+                  )}
+
+                  {/* Card 3: In Progress */}
+                  <button
+                    type="button"
+                    onClick={() => { setStatusFilter("IN_PROGRESS"); setActiveView("REPORTS"); }}
+                    className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${statusFilter === "IN_PROGRESS"
+                      ? "border-indigo-400 bg-indigo-50/80 shadow-sm ring-2 ring-indigo-400/40"
+                      : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
+                      }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] sm:text-xs font-bold text-indigo-700">قيد العمل الميداني</span>
+                      <div className={`h-7 w-7 rounded-lg flex items-center justify-center ${statusFilter === "IN_PROGRESS" ? "bg-indigo-600 text-white" : "bg-indigo-50 text-indigo-600"
+                        }`}>
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z" />
+                        </svg>
+                      </div>
+                    </div>
+                    <p className="text-xl sm:text-2xl font-black text-indigo-900 mt-2 font-mono">{inProgressCount}</p>
+                  </button>
+
+                  {/* Card 4: Waiting */}
+                  <button
+                    type="button"
+                    onClick={() => { setStatusFilter("WAITING_FOR_RESIDENT"); setActiveView("REPORTS"); }}
+                    className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${statusFilter === "WAITING_FOR_RESIDENT"
+                      ? "border-amber-400 bg-amber-50/80 shadow-sm ring-2 ring-amber-400/40"
+                      : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
+                      }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] sm:text-xs font-bold text-amber-800">بانتظار رد المواطن</span>
+                      <div className={`h-7 w-7 rounded-lg flex items-center justify-center ${statusFilter === "WAITING_FOR_RESIDENT" ? "bg-amber-600 text-white" : "bg-amber-50 text-amber-600"
+                        }`}>
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      </div>
+                    </div>
+                    <p className="text-xl sm:text-2xl font-black text-amber-900 mt-2 font-mono">{waitingCount}</p>
+                  </button>
+
+                  {/* Card 5: Resolved */}
+                  <button
+                    type="button"
+                    onClick={() => { setStatusFilter("RESOLVED"); setActiveView("REPORTS"); }}
+                    className={`text-right rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${statusFilter === "RESOLVED"
+                      ? "border-emerald-400 bg-emerald-50/80 shadow-sm ring-2 ring-emerald-400/40"
+                      : "border-slate-200 bg-white hover:border-slate-300 shadow-xs"
+                      }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] sm:text-xs font-bold text-emerald-800">تمت المعالجة والإصلاح</span>
+                      <div className={`h-7 w-7 rounded-lg flex items-center justify-center ${statusFilter === "RESOLVED" ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-600"
+                        }`}>
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      </div>
+                    </div>
+                    <p className="text-xl sm:text-2xl font-black text-emerald-900 mt-2 font-mono">{resolvedCount}</p>
+                  </button>
                 </div>
-              )}
-            </section>
 
-            {/* Reports Table Component */}
-            {reportsTable}
+                {/* ══ SECTOR ADMIN: Sector KPIs & District Breakdown ══ */}
+                {isSectorAdmin && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4">
+                      {/* Sector KPI 1: Resolution Rate */}
+                      <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3">
+                        <div>
+                          <span className="text-[11px] font-bold text-slate-500 block">نسبة إنجاز القطاع</span>
+                          <div className="flex items-baseline gap-1.5 mt-1">
+                            <span className="text-xl sm:text-2xl font-black text-[#0891B2] font-mono">{resolutionRate}%</span>
+                            <span className="text-[10px] text-slate-400 font-medium">({resolvedCount}/{totalCount})</span>
+                          </div>
+                        </div>
+                        <div className="h-9 w-9 rounded-xl bg-cyan-50 border border-cyan-100 text-[#0891B2] flex items-center justify-center shrink-0">
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                        </div>
+                      </div>
+
+                      {/* Sector KPI 2: Overdue SLA (>48h) */}
+                      <button
+                        type="button"
+                        onClick={() => setOverdueOnly((v) => !v)}
+                        className={`text-right rounded-2xl border p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3 transition-all cursor-pointer ${overdueOnly
+                          ? "border-rose-300 bg-rose-50/70 ring-2 ring-rose-300/40"
+                          : "border-slate-200/90 bg-white hover:border-slate-300"
+                          }`}
+                      >
+                        <div>
+                          <span className="text-[11px] font-bold text-slate-500 block">بلاغات متأخرة (+48س)</span>
+                          <div className="flex items-baseline gap-1.5 mt-1">
+                            <span className={`text-xl sm:text-2xl font-black font-mono ${overdueSlaCount > 0 ? "text-rose-600" : "text-slate-900"}`}>
+                              {overdueSlaCount}
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-medium">
+                              {overdueOnly ? "تصفية مفعّلة" : "اضغط للتصفية"}
+                            </span>
+                          </div>
+                        </div>
+                        <div className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${overdueSlaCount > 0 ? "bg-rose-50 border border-rose-100 text-rose-600" : "bg-slate-50 text-slate-400"
+                          }`}>
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                        </div>
+                      </button>
+
+                      {/* Sector KPI 3: Active Sector Team */}
+                      <button
+                        type="button"
+                        onClick={() => setActiveView("STAFF")}
+                        className="text-right rounded-2xl border border-slate-200/90 bg-white hover:border-cyan-300 p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3 transition-all cursor-pointer"
+                      >
+                        <div>
+                          <span className="text-[11px] font-bold text-slate-500 block">فريق القطاع النشط</span>
+                          <div className="flex items-baseline gap-1.5 mt-1">
+                            <span className="text-xl sm:text-2xl font-black text-[#142D4E] font-mono">
+                              {sectorTeamStats ? sectorTeamStats.active : "—"}
+                            </span>
+                            <span className="text-[10px] text-[#0891B2] font-bold">
+                              {sectorTeamStats ? `من ${sectorTeamStats.total} • إدارة الفريق ←` : "إدارة الفريق ←"}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="h-9 w-9 rounded-xl bg-slate-100 text-[#142D4E] flex items-center justify-center shrink-0">
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                          </svg>
+                        </div>
+                      </button>
+                    </div>
+
+                    {/* District Breakdown inside Sector */}
+                    {sectorDistrictBreakdown.length > 0 && (
+                      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-civic-1 overflow-hidden">
+                        <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
+                          <h2 className="text-xs font-bold text-[#142D4E] flex items-center gap-2">
+                            <svg className="w-4 h-4 text-[#0891B2]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            توزيع بلاغات القطاع حسب الأحياء
+                          </h2>
+                          {districtFilter ? (
+                            <button
+                              type="button"
+                              onClick={() => setDistrictFilter("")}
+                              className="text-[11px] font-bold text-[#0891B2] hover:underline cursor-pointer"
+                            >
+                              عرض كل الأحياء ✕
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 font-mono">
+                              {sectorDistrictBreakdown.length} أحياء
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-slate-100">
+                          {sectorDistrictBreakdown.map((d) => {
+                            const pct = d.total > 0 ? Math.round((d.resolved / d.total) * 100) : 0;
+                            const isSelected = districtFilter === d.id;
+                            return (
+                              <button
+                                key={d.id}
+                                type="button"
+                                onClick={() => setDistrictFilter((prev) => (prev === d.id ? "" : d.id))}
+                                className={`text-right p-4 transition-colors cursor-pointer space-y-2 ${isSelected ? "bg-cyan-50/80" : "hover:bg-slate-50/70"
+                                  }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className={`text-xs font-bold ${isSelected ? "text-[#0891B2]" : "text-slate-800"}`}>
+                                    {d.nameAr}
+                                  </span>
+                                  <span className="text-xs font-mono font-black text-slate-900 bg-slate-100 px-2 py-0.5 rounded-md">
+                                    {d.total}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#0891B2] rounded-full transition-all"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[10px] text-slate-500 font-mono shrink-0">{pct}% منجز</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ══ ADMIN: Executive KPIs Strip ══ */}
+                {role === UserRole.ADMIN && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4">
+                    {/* KPI 1: Resolution Rate */}
+                    <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[11px] font-bold text-slate-500 block">نسبة الإنجاز الكلية</span>
+                        <div className="flex items-baseline gap-1.5 mt-1">
+                          <span className="text-xl sm:text-2xl font-black text-[#0891B2] font-mono">{resolutionRate}%</span>
+                          <span className="text-[10px] text-slate-400 font-medium">({resolvedCount}/{totalCount})</span>
+                        </div>
+                      </div>
+                      <div className="h-9 w-9 rounded-xl bg-cyan-50 border border-cyan-100 text-[#0891B2] flex items-center justify-center shrink-0">
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      </div>
+                    </div>
+
+                    {/* KPI 2: Overdue SLA (>48h) */}
+                    <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[11px] font-bold text-slate-500 block">متأخرة (+48 ساعة)</span>
+                        <div className="flex items-baseline gap-1.5 mt-1">
+                          <span className={`text-xl sm:text-2xl font-black font-mono ${overdueSlaCount > 0 ? "text-rose-600" : "text-slate-900"}`}>
+                            {overdueSlaCount}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-medium">تجاوزت المهلة</span>
+                        </div>
+                      </div>
+                      <div className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${overdueSlaCount > 0 ? "bg-rose-50 border border-rose-100 text-rose-600" : "bg-slate-50 text-slate-400"
+                        }`}>
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      </div>
+                    </div>
+
+                    {/* KPI 4: Rejected / Closed No Response */}
+                    <button
+                      type="button"
+                      onClick={() => { setStatusFilter(ReportStatus.REJECTED); setActiveView("REPORTS"); }}
+                      className={`text-right rounded-2xl border p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-3 transition-all cursor-pointer ${statusFilter === ReportStatus.REJECTED
+                        ? "border-rose-400 bg-rose-50/70 ring-2 ring-rose-400/30"
+                        : "border-slate-200/90 bg-white hover:border-slate-300"
+                        }`}
+                    >
+                      <div>
+                        <span className="text-[11px] font-bold text-slate-500 block">مرفوضة / منتهية</span>
+                        <div className="flex items-baseline gap-1.5 mt-1">
+                          <span className="text-xl sm:text-2xl font-black text-slate-900 font-mono">{closedOrRejectedCount}</span>
+                          <span className="text-[10px] text-slate-400 font-medium">خارج التنفيذ</span>
+                        </div>
+                      </div>
+                      <div className="h-9 w-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                        </svg>
+                      </div>
+                    </button>
+                  </div>
+                )}
+
+                {/* ══ ADMIN: Dual Interactive Breakdown (Authorities + 4 Sectors) ══ */}
+                {role === UserRole.ADMIN && (authorityBreakdown.length > 0 || sectorBreakdown.length > 0) && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* Column 1: Authority Breakdown */}
+                    <div className="rounded-2xl border border-slate-200/90 bg-white shadow-civic-1 overflow-hidden">
+                      <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
+                        <h2 className="text-xs font-bold text-[#142D4E] flex items-center gap-2">
+                          <svg className="w-4 h-4 text-[#0891B2]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                          </svg>
+                          توزيع البلاغات بحسب الجهة المختصة
+                        </h2>
+                        {authorityFilter ? (
+                          <button
+                            type="button"
+                            onClick={() => setAuthorityFilter("")}
+                            className="text-[11px] font-bold text-[#0891B2] hover:underline cursor-pointer"
+                          >
+                            عرض الكل ✕
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 font-mono">{authorityBreakdown.length} جهة</span>
+                        )}
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        {authorityBreakdown.slice(0, 6).map((auth) => {
+                          const resolvedPct = auth.total > 0 ? Math.round((auth.resolved / auth.total) * 100) : 0;
+                          const isSelected = authorityFilter === auth.slug && auth.slug !== "__none__";
+                          return (
+                            <button
+                              key={auth.slug}
+                              type="button"
+                              onClick={() => {
+                                if (auth.slug === "__none__") return;
+                                setAuthorityFilter((prev) => (prev === auth.slug ? "" : auth.slug));
+                              }}
+                              className={`w-full text-right flex items-center gap-4 px-5 py-3 transition-colors cursor-pointer ${isSelected ? "bg-cyan-50/80" : "hover:bg-slate-50/70"
+                                }`}
+                            >
+                              <div className="flex-1 min-w-0">
+                                <p className={`text-xs font-bold truncate ${isSelected ? "text-[#0891B2]" : "text-slate-800"}`}>
+                                  {auth.name}
+                                </p>
+                                <div className="mt-1.5 flex items-center gap-2">
+                                  <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#0891B2] rounded-full transition-all"
+                                      style={{ width: `${resolvedPct}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[10px] text-slate-500 font-mono shrink-0">{resolvedPct}% منجز</span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <div className="flex gap-1">
+                                  {auth.inProgress > 0 && (
+                                    <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80 px-1.5 py-0.5 rounded">
+                                      {auth.inProgress} جاري
+                                    </span>
+                                  )}
+                                  {auth.resolved > 0 && (
+                                    <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 px-1.5 py-0.5 rounded">
+                                      {auth.resolved} منجز
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-xs font-mono font-black text-slate-900 w-7 text-center bg-slate-100 rounded-md py-0.5">
+                                  {auth.total}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Column 2: 4 Sectors Breakdown */}
+                    <div className="rounded-2xl border border-slate-200/90 bg-white shadow-civic-1 overflow-hidden">
+                      <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
+                        <h2 className="text-xs font-bold text-[#142D4E] flex items-center gap-2">
+                          <svg className="w-4 h-4 text-[#0891B2]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                          </svg>
+                          توزيع البلاغات بحسب القطاعات الأربعة
+                        </h2>
+                        {sectorFilter ? (
+                          <button
+                            type="button"
+                            onClick={() => setSectorFilter("")}
+                            className="text-[11px] font-bold text-[#0891B2] hover:underline cursor-pointer"
+                          >
+                            عرض الكل ✕
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 font-mono">4 قطاعات</span>
+                        )}
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        {sectorBreakdown.map((sec) => {
+                          const sharePct = totalCount > 0 ? Math.round((sec.total / totalCount) * 100) : 0;
+                          const isSelected = sectorFilter === sec.key;
+                          return (
+                            <button
+                              key={sec.key}
+                              type="button"
+                              onClick={() => setSectorFilter((prev) => (prev === sec.key ? "" : sec.key))}
+                              className={`w-full text-right flex items-center gap-4 px-5 py-3 transition-colors cursor-pointer ${isSelected ? "bg-cyan-50/80" : "hover:bg-slate-50/70"
+                                }`}
+                            >
+                              <div className="flex-1 min-w-0">
+                                <p className={`text-xs font-bold truncate ${isSelected ? "text-[#0891B2]" : "text-slate-800"}`}>
+                                  {sec.label}
+                                </p>
+                                <div className="mt-1.5 flex items-center gap-2">
+                                  <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#142D4E] rounded-full transition-all"
+                                      style={{ width: `${sharePct}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[10px] text-slate-500 font-mono shrink-0">{sharePct}% من الإجمالي</span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <div className="flex gap-1">
+                                  {sec.inProgress > 0 && (
+                                    <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80 px-1.5 py-0.5 rounded">
+                                      {sec.inProgress} جاري
+                                    </span>
+                                  )}
+                                  {sec.resolved > 0 && (
+                                    <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 px-1.5 py-0.5 rounded">
+                                      {sec.resolved} منجز
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-xs font-mono font-black text-slate-900 w-7 text-center bg-slate-100 rounded-md py-0.5">
+                                  {sec.total}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ── الخريطة الميدانية التفاعلية ── */}
+                <section id="field-map" className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-civic-1">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <div className="h-7 w-7 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center">
+                        <svg className="h-4 w-4 text-[#0891B2]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 20.25l-6.75-6.75a1.5 1.5 0 010-2.12L9 4.5m6 15.75l6.75-6.75a1.5 1.5 0 000-2.12L15 4.5" />
+                          <circle cx="12" cy="10" r="2.25" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </div>
+                      <div>
+                        <h2 className="text-xs sm:text-sm font-bold text-slate-900">الخريطة الميدانية</h2>
+                        <p className="text-[10px] sm:text-[11px] text-slate-500">التوزيع الجغرافي للبلاغات على خريطة مدينتي</p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setMapVisible((v) => !v)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-cyan-50 hover:text-[#0891B2] hover:border-cyan-200 px-3 py-1.5 text-xs font-bold text-slate-700 transition-all cursor-pointer shadow-xs"
+                    >
+                      <svg
+                        className={`h-3.5 w-3.5 transition-transform duration-200 ${mapVisible ? "rotate-0" : "rotate-180"}`}
+                        fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
+                      </svg>
+                      <span>{mapVisible ? "إخفاء الخريطة" : "عرض الخريطة"}</span>
+                    </button>
+                  </div>
+
+                  {mapVisible && (
+                    <div className="rounded-xl overflow-hidden border border-slate-200/80">
+                      <FieldMap
+                        reports={reports.filter(
+                          (r): r is FieldMapReport & typeof r =>
+                            typeof r.latitude === "number" && typeof r.longitude === "number"
+                        ) as FieldMapReport[]}
+                        height="360px"
+                        onSelectReport={(rep) => setPreviewReport(rep as unknown as OpsReport)}
+                        hoveredReportId={hoveredReportId}
+                        selectedReportId={previewReport?.id}
+                      />
+                    </div>
+                  )}
+                </section>
+
+                {/* Reports Table Component */}
+                {reportsTable}
               </>
             )}
           </main>

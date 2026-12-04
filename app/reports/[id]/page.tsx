@@ -129,7 +129,7 @@ function roleLabel(role: UserRole): string {
 
 function roleBadgeClass(role: UserRole): string {
   switch (role) {
-    case UserRole.ADMIN:   return "bg-purple-50 text-purple-800 border border-purple-200";
+    case UserRole.ADMIN:   return "bg-[#142D4E]/10 text-[#142D4E] border border-[#142D4E]/20";
     case UserRole.STAFF:   return "bg-cyan-50 text-[#0891B2] border border-cyan-200";
     case UserRole.CITIZEN: return "bg-slate-100 text-slate-600";
     default:               return "bg-slate-100 text-slate-600";
@@ -222,6 +222,7 @@ function ReportDetailContent({
   const { data: session, isPending: sessionLoading } = useSession();
 
   const [report, setReport] = useState<ReportDetail | null>(null);
+  const [canOperate, setCanOperate] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -273,6 +274,7 @@ function ReportDetailContent({
       const data = await res.json();
       if (data.success && data.report) {
         setReport(data.report);
+        setCanOperate(Boolean(data.canOperate));
         setAppealState(computeAppealState(data.report));
       } else {
         setErrorMessage(data.error || "تعذر جلب تفاصيل البلاغ.");
@@ -297,6 +299,7 @@ function ReportDetailContent({
           if (!ignore) {
             if (data.success && data.report) {
               setReport(data.report);
+              setCanOperate(Boolean(data.canOperate));
               setAppealState(computeAppealState(data.report));
             } else {
               setErrorMessage(data.error || "تعذر جلب تفاصيل البلاغ.");
@@ -567,7 +570,7 @@ function ReportDetailContent({
 
   const userRole = ((session?.user as Record<string, unknown>)?.role as UserRole) || UserRole.CITIZEN;
   const isReporter = report.createdById === session?.user?.id;
-  const isStaffOrAdmin = userRole === UserRole.STAFF || userRole === UserRole.ADMIN;
+  const isStaffOrAdmin = canOperate;
   const statusMeta = REPORT_STATUS_METADATA[report.status];
   const { isAppealWindowActive, daysRemaining } = appealState;
 
@@ -792,7 +795,7 @@ function ReportDetailContent({
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border ${
                     report.aiValidationResult === "VALID"
                       ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                      : "bg-purple-50 text-purple-800 border-purple-200"
+                      : "bg-amber-50 text-amber-800 border-amber-200"
                   }`}
                 >
                   <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
