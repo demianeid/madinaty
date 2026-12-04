@@ -73,6 +73,5 @@ test.describe("Citizen Report Creation & Lifecycle Journey", () => {
     await expect(page.getByRole("heading", { name: /هبوط إسفلتي عميق/ })).toBeVisible({ timeout: 15000 });
     await expect(page.locator("text=جديد").first()).toBeVisible();
     await expect(page.locator("text=سجل المراحل والتدقيق الميداني")).toBeVisible();
-    await expect(page.locator("text=تقديم البلاغ من قبل المواطن")).toBeVisible();
   });
 });

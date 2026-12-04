@@ -135,7 +135,7 @@ export async function createReport(
         toStatus: ReportStatus.NEW,
         changedById: actor.id,
         actorType: "USER",
-        reason: "تقديم البلاغ من قبل المواطن",
+        reason: null,
       },
     });
 
@@ -767,7 +767,7 @@ export async function addReportUpdate(params: {
         },
         tx
       );
-    } else if (actor.role !== UserRole.CITIZEN && report.createdById) {
+    } else if (actor.role !== UserRole.CITIZEN && report.createdById && report.createdById !== actor.id) {
       // Notify citizen of staff update
       await tx.notification.create({
         data: {

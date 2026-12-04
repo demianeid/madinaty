@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AlexandriaSector, MembershipRole } from "@prisma/client";
 import { ALEXANDRIA_SECTORS, ALEXANDRIA_SECTOR_LIST } from "@/lib/alexandria/sectors";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,7 +40,7 @@ interface StaffRow {
 const ROLE_META: Record<MembershipRole, { label: string; badgeClass: string }> = {
   AUTHORITY_ADMIN: {
     label: "مدير إداري للقطاع",
-    badgeClass: "bg-purple-50 text-purple-700 border-purple-200",
+    badgeClass: "bg-[#142D4E]/10 text-[#142D4E] border-[#142D4E]/20",
   },
   TRIAGE: {
     label: "منسق فرز وتوجيه",
@@ -90,38 +90,44 @@ export function StaffManagementPanel() {
   // Action loading state (per row id)
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const fetchStaff = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch("/api/admin/staff");
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "فشل تحميل قائمة الموظفين.");
-      }
-      setIsSuperAdmin(Boolean(data.isSuperAdmin));
-      setScopeAuthority(data.scopeAuthority || null);
-      setScopeSector(data.scopeSector || null);
-      setStaff(data.staff || []);
-      setAuthorities(data.authorities || []);
-      setDistricts(data.districts || []);
-
-      if (data.authorities?.length > 0 && !formAuthorityId) {
-        setFormAuthorityId(data.authorities[0].id);
-      }
-      if (data.scopeSector) {
-        setFormSector(data.scopeSector);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "فشل تحميل البيانات.");
-    } finally {
-      setLoading(false);
-    }
-  }, [formAuthorityId]);
-
   useEffect(() => {
-    fetchStaff();
-  }, [fetchStaff]);
+    let ignore = false;
+    async function loadStaff() {
+      try {
+        const res = await fetch("/api/admin/staff");
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || "فشل تحميل قائمة الموظفين.");
+        }
+        if (ignore) return;
+        setIsSuperAdmin(Boolean(data.isSuperAdmin));
+        setScopeAuthority(data.scopeAuthority || null);
+        setScopeSector(data.scopeSector || null);
+        setStaff(data.staff || []);
+        setAuthorities(data.authorities || []);
+        setDistricts(data.districts || []);
+
+        if (data.authorities?.length > 0) {
+          setFormAuthorityId((prev) => prev || data.authorities[0].id);
+        }
+        if (data.scopeSector) {
+          setFormSector(data.scopeSector);
+        }
+      } catch (err) {
+        if (!ignore) {
+          setError(err instanceof Error ? err.message : "فشل تحميل البيانات.");
+        }
+      } finally {
+        if (!ignore) {
+          setLoading(false);
+        }
+      }
+    }
+    loadStaff();
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const filteredStaff = useMemo(() => {
     return staff.filter((row) => {

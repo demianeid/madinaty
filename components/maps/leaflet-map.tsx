@@ -82,20 +82,19 @@ export function LeafletMap({
       const map = L.map(mapContainerRef.current, {
         center: [latitude, longitude],
         zoom,
-        zoomControl: false, // We will add zoom control in top-left or top-right
-        fadeAnimation: false,
-        zoomAnimation: false,
-        markerZoomAnimation: false,
+        zoomControl: false, // Unified floating smooth zoom controls
+        attributionControl: false, // Rendered cleanly inside our bottom status bar to avoid overlap
+        fadeAnimation: true,
+        zoomAnimation: true,
+        markerZoomAnimation: true,
+        zoomSnap: 0.25,
+        zoomDelta: 0.75,
+        wheelPxPerZoomLevel: 100,
+        wheelDebounceTime: 40,
+        inertia: true,
+        inertiaDeceleration: 3000,
+        easeLinearity: 0.2,
       });
-
-      // Add Arabic zoom control
-      L.control
-        .zoom({
-          position: "topleft",
-          zoomInTitle: "تكبير الخريطة",
-          zoomOutTitle: "تصغير الخريطة",
-        })
-        .addTo(map);
 
       // Add OpenStreetMap tile layer
       L.tileLayer(tileUrl, {
@@ -175,7 +174,11 @@ export function LeafletMap({
       const currentPos = markerRef.current.getLatLng();
       if (Math.abs(currentPos.lat - latitude) > 0.0001 || Math.abs(currentPos.lng - longitude) > 0.0001) {
         markerRef.current.setLatLng([latitude, longitude]);
-        mapInstanceRef.current.panTo([latitude, longitude], { animate: false });
+        mapInstanceRef.current.flyTo(
+          [latitude, longitude],
+          Math.max(mapInstanceRef.current.getZoom(), 14),
+          { animate: true, duration: 0.75 }
+        );
       }
     } catch {
       // Guard against concurrent position update during teardown
@@ -227,6 +230,33 @@ export function LeafletMap({
       {/* Map canvas container */}
       <div ref={mapContainerRef} style={{ height }} className="w-full z-0" />
 
+      {/* Floating Smooth Zoom Controls (Top Left) */}
+      <div className="absolute top-3 left-3 z-10 flex flex-col items-center bg-white/95 backdrop-blur-xs rounded-2xl border border-slate-200/90 shadow-md p-1 gap-1">
+        <button
+          type="button"
+          onClick={() => mapInstanceRef.current?.zoomIn(0.75, { animate: true })}
+          title="تكبير الخريطة"
+          aria-label="تكبير الخريطة"
+          className="h-8 w-8 rounded-xl flex items-center justify-center text-slate-700 hover:text-[#0891B2] hover:bg-cyan-50 active:scale-90 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2]/50"
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.4} d="M12 4v16m8-8H4" />
+          </svg>
+        </button>
+        <div className="w-5 h-[1px] bg-slate-200/80" />
+        <button
+          type="button"
+          onClick={() => mapInstanceRef.current?.zoomOut(0.75, { animate: true })}
+          title="تصغير الخريطة"
+          aria-label="تصغير الخريطة"
+          className="h-8 w-8 rounded-xl flex items-center justify-center text-slate-700 hover:text-[#0891B2] hover:bg-cyan-50 active:scale-90 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2]/50"
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.4} d="M20 12H4" />
+          </svg>
+        </button>
+      </div>
+
       {/* Map Action Toolbar Overlay */}
       {!readOnly && (
         <div className="absolute top-3 right-3 z-10 flex flex-col gap-2">
@@ -234,35 +264,56 @@ export function LeafletMap({
             type="button"
             onClick={handleLocateMe}
             disabled={isLocating}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/95 backdrop-blur-xs px-3.5 py-2 text-xs font-bold text-slate-800 shadow-md border border-slate-200/80 hover:bg-cyan-50 hover:text-[#0891B2] hover:border-cyan-300 disabled:opacity-50 transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/95 backdrop-blur-xs px-3.5 py-2 text-xs font-bold text-slate-800 shadow-md border border-slate-200/80 hover:bg-cyan-50 hover:text-[#0891B2] hover:border-cyan-300 disabled:opacity-50 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2]/50"
           >
-            <span className={isLocating ? "animate-spin" : ""}>📍</span>
+            <svg
+              className={`w-3.5 h-3.5 text-[#0891B2] ${isLocating ? "animate-spin" : ""}`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2.2}
+                d="M12 2v2m0 16v2M2 12h2m16 0h2m-4.93-4.93l-1.41 1.41M6.34 17.66l-1.41 1.41m12.73 0l-1.41-1.41M6.34 6.34L4.93 4.93M12 8a4 4 0 100 8 4 4 0 000-8z"
+              />
+            </svg>
             <span>{isLocating ? "جاري التحديد..." : "موقعي الحالي"}</span>
           </button>
         </div>
       )}
 
-      {/* Boundary and Coordinate Status Bar */}
-      <div className="absolute bottom-2 left-2 right-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/90 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 border border-slate-200 shadow-xs">
+      {/* Boundary, Coordinate & Attribution Status Bar */}
+      <div className="absolute bottom-2 left-2 right-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/95 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 border border-slate-200 shadow-xs">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-slate-500">الإحداثيات:</span>
-          <span className="font-mono font-bold text-slate-800 dir-ltr">
+          <span className="font-mono font-bold text-slate-800" dir="ltr">
             {latitude.toFixed(5)}, {longitude.toFixed(5)}
           </span>
         </div>
 
-        <div>
+        <div className="flex items-center gap-3">
           {isInBounds ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
               ضمن نطاق الخدمة المعتمد
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700">
               <span className="h-2 w-2 rounded-full bg-amber-500" />
               خارج نطاق الخدمة المعتمد
             </span>
           )}
+          <a
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[10px] text-slate-400 hover:text-slate-600 hidden sm:inline"
+            dir="ltr"
+          >
+            © OSM
+          </a>
         </div>
       </div>
 

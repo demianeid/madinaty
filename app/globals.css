@@ -563,3 +563,9 @@ body {
     display: none !important;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .leaflet-zoom-anim .leaflet-zoom-animated {
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+}
