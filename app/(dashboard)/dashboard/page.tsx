@@ -1592,12 +1592,12 @@ export default function DashboardPage() {
         <div className="flex items-center gap-2.5">
           <Link
             href="/reports/new"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0891B2] hover:bg-[#06b6d4] text-white text-xs font-bold transition-all shadow-xs"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0891B2] hover:bg-[#06b6d4] text-white text-xs font-bold transition-all shadow-xs"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.4} d="M12 4v16m8-8H4" />
             </svg>
-            <span className="hidden sm:inline">تقديم بلاغ جديد</span>
+            <span>تقديم بلاغ جديد</span>
           </Link>
 
           <NotificationBell variant="light" />
