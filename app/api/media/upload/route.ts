@@ -1,14 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth/guards";
+import { requireReportAccess, requireUser } from "@/lib/auth/guards";
 import { processAndStoreMedia, MAX_FILE_SIZE_BYTES } from "@/lib/media/storage";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/db/prisma";
 
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser();
+    const rl = await checkRateLimit({
+      key: `media-upload:${user.id}`,
+      limit: 20,
+      windowSeconds: 600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "تم تجاوز الحد المسموح لرفع الصور مؤقتاً. يرجى الانتظار قليلاً." },
+        { status: 429 }
+      );
+    }
+
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
-    const reportId = (formData.get("reportId") as string) || null;
+    const rawReportId = formData.get("reportId");
+    const reportId = typeof rawReportId === "string" && rawReportId.trim() ? rawReportId.trim() : null;
+
+    if (reportId) {
+      await requireReportAccess(reportId, "UPDATE");
+    }
 
     if (!file) {
       return NextResponse.json({ success: false, error: "لم يتم تحديد أي ملف للرفع." }, { status: 400 });
@@ -55,6 +73,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "فشل رفع ومعالجة الصورة.";
-    return NextResponse.json({ success: false, error: message }, { status: 400 });
+    const status = (error as { status?: number }).status || 400;
+    return NextResponse.json({ success: false, error: message }, { status });
   }
 }

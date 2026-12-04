@@ -1,11 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/guards";
 import { inspectReportWithGemini } from "@/lib/ai/gemini";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/db/prisma";
 
 export async function POST(req: NextRequest) {
   try {
-    await requireUser();
+    const user = await requireUser();
+    const rl = await checkRateLimit({
+      key: `ai-suggest:${user.id}`,
+      limit: 20,
+      windowSeconds: 600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "تم تجاوز الحد المسموح لطلبات التصنيف الذكي مؤقتاً." },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json();
     const { title, description } = body;
 
@@ -47,7 +60,8 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "فشل اقتراح التصنيف الذكي.";
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    const status = (error as { status?: number }).status || 500;
+    return NextResponse.json({ success: false, error: message }, { status });
   }
 }
 

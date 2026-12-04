@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/guards";
 import { createReport } from "@/lib/reports/service";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/db/prisma";
 import { UserRole } from "@prisma/client";
 import { ZodError } from "zod";
@@ -8,6 +9,18 @@ import { ZodError } from "zod";
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser();
+    const rl = await checkRateLimit({
+      key: `create-report:${user.id}`,
+      limit: 10,
+      windowSeconds: 3600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "لقد وصلت إلى الحد الأقصى لتقديم البلاغات مؤقتاً. يرجى المحاولة لاحقاً." },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json();
 
     const report = await createReport(body, user);

@@ -48,7 +48,6 @@ export default function RegisterPage() {
         password,
         // @ts-expect-error additionalFields passed to better auth
         phoneNumber,
-        role: "CITIZEN",
       });
 
       if (res.error) {

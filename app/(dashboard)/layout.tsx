@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "لوحة التحكم | مدينتي",
+  title: "لوحة التحكم",
+  robots: { index: false, follow: false },
 };
 
 export default function DashboardLayout({

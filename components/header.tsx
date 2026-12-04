@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
-import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useSession, signOut } from "@/lib/auth/auth-client";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { SkeletonAvatar } from "@/components/ui/skeleton";
@@ -77,6 +76,7 @@ const SIX_SERVICES = [
 
 function HeaderContent() {
   const pathname = usePathname();
+  const router = useRouter();
   const { data: session, isPending } = useSession();
 
   // Scroll state: false = at top, true = scrolled down > 80px
@@ -118,7 +118,6 @@ function HeaderContent() {
   // ========================================================
   useEffect(() => {
     if (pathname !== "/") {
-      setActiveSection("");
       return;
     }
 
@@ -130,7 +129,6 @@ function HeaderContent() {
     ];
 
     const detectActiveSection = () => {
-      const heroEl = document.querySelector("section"); // First section is hero
       const howItWorksEl = document.getElementById("how-it-works");
 
       // If user is at or near the hero section (before how-it-works starts), no nav link should be active
@@ -688,7 +686,8 @@ function HeaderContent() {
                             onClick={async () => {
                               setProfileDropdownOpen(false);
                               await signOut();
-                              window.location.href = "/login";
+                              router.push("/login");
+                              router.refresh();
                             }}
                             className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors cursor-pointer text-right"
                           >
@@ -896,7 +895,8 @@ function HeaderContent() {
                     onClick={async () => {
                       setMobileMenuOpen(false);
                       await signOut();
-                      window.location.href = "/login";
+                      router.push("/login");
+                      router.refresh();
                     }}
                     className="w-full flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition-colors"
                   >

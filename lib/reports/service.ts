@@ -114,12 +114,13 @@ export async function createReport(
       },
     });
 
-    // 2. Link Media attachments if provided
+    // 2. Link Media attachments if provided (unlinked & owned by actor)
     if (input.mediaIds && input.mediaIds.length > 0) {
       await tx.reportMedia.updateMany({
         where: {
           id: { in: input.mediaIds },
           uploadedById: actor.id,
+          reportId: null,
         },
         data: {
           reportId: report.id,
@@ -382,10 +383,14 @@ export async function transitionReportStatus(params: TransitionReportParams) {
       data: updateData,
     });
 
-    // 7. Associate repair evidence photos
+    // 7. Associate repair evidence photos (owned by actor or admin, and not attached to another report)
     if (evidenceMediaIds && evidenceMediaIds.length > 0) {
       await tx.reportMedia.updateMany({
-        where: { id: { in: evidenceMediaIds } },
+        where: {
+          id: { in: evidenceMediaIds },
+          reportId: null,
+          ...(actor.role === UserRole.ADMIN ? {} : { uploadedById: actor.id }),
+        },
         data: { reportId: report.id, isResolutionPhoto: true },
       });
     }
@@ -725,6 +730,28 @@ export async function addReportUpdate(params: {
       throw new NotFoundError("البلاغ غير موجود.");
     }
 
+    // Authorization check: Reporter, System Admin, or active Staff in the report's authority
+    const isReporter = report.createdById === actor.id;
+    if (actor.role === UserRole.CITIZEN && !isReporter) {
+      throw new ForbiddenError("لا تملك صلاحية إضافة تعقيب على هذا البلاغ.");
+    } else if (actor.role === UserRole.STAFF && !isReporter) {
+      if (!report.authorityId) {
+        throw new ForbiddenError("هذا البلاغ لم يُسند إلى جهة مختصة بعد.");
+      }
+      const membership = await tx.authorityMembership.findUnique({
+        where: {
+          userId_authorityId: {
+            userId: actor.id,
+            authorityId: report.authorityId,
+          },
+        },
+        select: { isActive: true },
+      });
+      if (!membership || !membership.isActive) {
+        throw new ForbiddenError("لا تملك صلاحية التعقيب على بلاغات جهة أخرى.");
+      }
+    }
+
     const update = await tx.reportUpdate.create({
       data: {
         reportId: report.id,
@@ -808,6 +835,33 @@ export async function addInternalNote(params: {
 
   if (!body || body.trim().length < 3) {
     throw new Error("نص الملاحظة يجب ألا يقل عن 3 أحرف.");
+  }
+
+  const report = await prisma.report.findUnique({
+    where: { id: reportId },
+    select: { id: true, authorityId: true, deletedAt: true },
+  });
+
+  if (!report || report.deletedAt !== null) {
+    throw new NotFoundError("البلاغ غير موجود.");
+  }
+
+  if (actor.role === UserRole.STAFF) {
+    if (!report.authorityId) {
+      throw new ForbiddenError("هذا البلاغ غير مسند لجهة مختصة بعد.");
+    }
+    const membership = await prisma.authorityMembership.findUnique({
+      where: {
+        userId_authorityId: {
+          userId: actor.id,
+          authorityId: report.authorityId,
+        },
+      },
+      select: { isActive: true },
+    });
+    if (!membership || !membership.isActive) {
+      throw new ForbiddenError("لا تملك صلاحية إضافة ملاحظات داخلية خارج نطاق جهتك.");
+    }
   }
 
   return await prisma.internalNote.create({

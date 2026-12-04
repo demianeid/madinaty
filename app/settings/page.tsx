@@ -228,7 +228,7 @@ export default function SettingsPage() {
             type="button"
             onClick={async () => {
               await signOut();
-              window.location.href = "/login";
+              router.push("/login");
             }}
             className="text-xs text-rose-600 hover:text-rose-700 font-bold px-2.5 py-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
           >

@@ -2,11 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/guards";
 import { inspectReportWithGemini } from "@/lib/ai/gemini";
 import { readStoredMedia } from "@/lib/media/storage";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/db/prisma";
+import { UserRole } from "@prisma/client";
 
 export async function POST(req: NextRequest) {
   try {
-    await requireUser();
+    const user = await requireUser();
+    const rl = await checkRateLimit({
+      key: `ai-precheck:${user.id}`,
+      limit: 20,
+      windowSeconds: 600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "تم تجاوز الحد المسموح لطلبات الفحص الذكي مؤقتاً." },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json();
     const { mediaIds, title, description, categoryKey, categoryId } = body;
 
@@ -32,7 +46,10 @@ export async function POST(req: NextRequest) {
     const imageBuffers: { buffer: Buffer; mimeType: string }[] = [];
     if (Array.isArray(mediaIds) && mediaIds.length > 0) {
       const mediaList = await prisma.reportMedia.findMany({
-        where: { id: { in: mediaIds } },
+        where: {
+          id: { in: mediaIds },
+          ...(user.role === UserRole.ADMIN ? {} : { uploadedById: user.id }),
+        },
         select: { id: true, storageKey: true, mimeType: true },
       });
 
@@ -98,7 +115,8 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "فشل الفحص المسبق للصور.";
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    const status = (error as { status?: number }).status || 500;
+    return NextResponse.json({ success: false, error: message }, { status });
   }
 }
 

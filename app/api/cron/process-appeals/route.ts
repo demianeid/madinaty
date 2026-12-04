@@ -1,17 +1,39 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { processExpiredAppealsCron } from "@/lib/reports/service";
 
-export async function POST(req: NextRequest) {
-  try {
-    const authHeader = req.headers.get("authorization");
-    const cronSecret = process.env.CRON_SECRET || "madinaty-cron-secret-key-phase2";
+function isAuthorizedCronRequest(req: NextRequest): { ok: boolean; misconfigured?: boolean } {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret || cronSecret.length < 16) {
+    return { ok: false, misconfigured: true };
+  }
 
-    // Validate cron authorization token
-    if (authHeader !== `Bearer ${cronSecret}`) {
-      const urlSecret = req.nextUrl.searchParams.get("key");
-      if (urlSecret !== cronSecret) {
-        return NextResponse.json({ error: "غير مصرح بتنفيذ مهام النظام المجدولة." }, { status: 401 });
-      }
+  const authHeader = req.headers.get("authorization") || "";
+  const expectedHeader = `Bearer ${cronSecret}`;
+
+  const actualBuf = Buffer.from(authHeader);
+  const expectedBuf = Buffer.from(expectedHeader);
+  if (actualBuf.length !== expectedBuf.length) {
+    return { ok: false };
+  }
+
+  return { ok: crypto.timingSafeEqual(actualBuf, expectedBuf) };
+}
+
+async function handleCron(req: NextRequest) {
+  try {
+    const auth = isAuthorizedCronRequest(req);
+    if (auth.misconfigured) {
+      return NextResponse.json(
+        { success: false, error: "لم يتم تهيئة CRON_SECRET على الخادم." },
+        { status: 503 }
+      );
+    }
+    if (!auth.ok) {
+      return NextResponse.json(
+        { success: false, error: "غير مصرح بتنفيذ مهام النظام المجدولة." },
+        { status: 401 }
+      );
     }
 
     const result = await processExpiredAppealsCron();
@@ -25,4 +47,13 @@ export async function POST(req: NextRequest) {
     const message = error instanceof Error ? error.message : "فشل تنفيذ معالجة البلاغات منتهية المهلة.";
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
+}
+
+// Vercel Cron invokes scheduled endpoints via GET with Authorization: Bearer <CRON_SECRET>
+export async function GET(req: NextRequest) {
+  return handleCron(req);
+}
+
+export async function POST(req: NextRequest) {
+  return handleCron(req);
 }

@@ -1,24 +1,95 @@
-"use client";
-
-import { useState } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { BeforeAfterSlider } from "@/components/before-after-slider";
+import { HeroTrackForm } from "@/components/home/hero-track-form";
+import { FaqAccordion, type FaqItem } from "@/components/home/faq-accordion";
+import { clientEnv } from "@/lib/env";
+
+export const metadata: Metadata = {
+  title: "مدينتي | المنصة الموحدة للبلاغات والخدمات البلدية بالإسكندرية",
+  description:
+    "قدّم بلاغاً بلدياً مدعوماً بالصور وتحديد الموقع الجغرافي، وتابع استجابة الجهات المختصة في الإسكندرية لحظة بلحظة.",
+  alternates: {
+    canonical: "/",
+  },
+};
+
+const FAQ_ITEMS: FaqItem[] = [
+  {
+    q: "هل خدمة تسجيل البلاغات ومتابعتها مجانية؟",
+    a: "نعم، كافة خدمات منصة مدينتي متاحة مجاناً لجميع المواطنين والمقيمين والزوار على مدار 24 ساعة دون أي رسوم.",
+  },
+  {
+    q: "هل تظهر بياناتي الشخصية للعامة عند تقديم بلاغ؟",
+    a: "أبداً. تلتزم المنصة بأعلى معايير الخصوصية؛ يُعرض فقط الرمز المرجعي ونوع المشكلة والموقع التقريبي على الخريطة لحماية بياناتك وهويتك.",
+  },
+  {
+    q: "ماذا يحدث إذا تم إغلاق البلاغ دون حل المشكلة بالشكل المطلوب؟",
+    a: "يحق لك خلال 7 أيام من إغلاق البلاغ تقديم 'طعن رسمي' بضغطة زر مع كتابة السبب، وسيتم تحويل البلاغ لإعادة الفحص والرقابة الإدارية.",
+  },
+  {
+    q: "كيف أتتبع بلاغي إذا لم يكن لدي حساب؟",
+    a: "يمكنك استخدام صندوق 'الاستعلام عن بلاغ' الموجود في أعلى الصفحة الرئيسية عبر إدخال الرمز المرجعي العام (مثل MD-XXXX-XXXX) للاطلاع على آخر حالة معتمدة.",
+  },
+  {
+    q: "ما هي المدة الزمنية المتوقعة لمباشرة ومعالجة البلاغ؟",
+    a: "تخضع البلاغات لعدادات زمنية محددة (SLA) بحسب درجة الخطورة؛ تبدأ الفرق الميدانية فحص المشكلات العاجلة والخطرة خلال ساعات من تسجيل البلاغ.",
+  },
+];
 
 export default function HomePage() {
-  const router = useRouter();
-  const [activeFaq, setActiveFaq] = useState<number | null>(null);
-  const [heroTrackRef, setHeroTrackRef] = useState("");
+  const baseUrl = clientEnv.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
 
-  const toggleFaq = (index: number) => {
-    setActiveFaq(activeFaq === index ? null : index);
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        name: "مدينتي",
+        url: baseUrl,
+        inLanguage: "ar",
+        potentialAction: {
+          "@type": "SearchAction",
+          target: `${baseUrl}/track?ref={search_term_string}`,
+          "query-input": "required name=search_term_string",
+        },
+      },
+      {
+        "@type": "GovernmentService",
+        name: "منصة مدينتي للبلاغات والخدمات البلدية",
+        serviceType: "تقديم ومتابعة البلاغات البلدية والمرافق العامة",
+        areaServed: {
+          "@type": "City",
+          name: "الإسكندرية",
+        },
+        availableChannel: {
+          "@type": "ServiceChannel",
+          serviceUrl: `${baseUrl}/reports/new`,
+        },
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: FAQ_ITEMS.map((item) => ({
+          "@type": "Question",
+          name: item.q,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: item.a,
+          },
+        })),
+      },
+    ],
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-transparent text-slate-100" dir="rtl">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       <Header />
 
       <main className="flex-1">
@@ -130,50 +201,7 @@ export default function HomePage() {
                 </div>
 
                 {/* Hero Fast Track Form */}
-                <div className="mt-7 pt-5 border-t border-white/15 max-w-md">
-                  <div className="flex items-center gap-2 mb-2.5">
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-400" />
-                    </span>
-                    <span className="text-xs font-bold text-cyan-200">
-                      هل لديك بلاغ سابق؟ تتبع حالته الآن
-                    </span>
-                  </div>
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const sanitized = heroTrackRef.trim().replace(/^#+/, "");
-                      if (sanitized) {
-                        router.push(`/track?ref=${encodeURIComponent(sanitized)}`);
-                      }
-                    }}
-                    className="flex items-center gap-2 p-1.5 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 shadow-[0_8px_24px_rgba(0,0,0,0.3)] focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-400/25 transition-all"
-                  >
-                    <div className="relative flex-1 flex items-center px-2" dir="ltr">
-                      <span className="text-cyan-400 font-mono text-sm font-bold select-none mr-1">#</span>
-                      <input
-                        type="text"
-                        value={heroTrackRef}
-                        onChange={(e) => setHeroTrackRef(e.target.value)}
-                        placeholder="MD-2026-X891"
-                        aria-label="الرقم المرجعي للبلاغ"
-                        className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none font-mono py-1 tracking-wider"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={!heroTrackRef.trim()}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0891B2] hover:bg-[#0E7490] active:bg-[#155E75] disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm px-4 py-2.5 shadow-md active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-                    >
-                      <span>استعلام</span>
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                      </svg>
-                    </button>
-                  </form>
-                </div>
+                <HeroTrackForm />
               </div>
 
               {/* Spacer on the LEFT in RTL: leaves the smartphone mockup and city buildings completely visible */}
@@ -637,54 +665,7 @@ export default function HomePage() {
                 </p>
               </div>
 
-              <div className="space-y-4">
-                {[
-                  {
-                    q: "هل خدمة تسجيل البلاغات ومتابعتها مجانية؟",
-                    a: "نعم، كافة خدمات منصة مدينتي متاحة مجاناً لجميع المواطنين والمقيمين والزوار على مدار 24 ساعة دون أي رسوم.",
-                  },
-                  {
-                    q: "هل تظهر بياناتي الشخصية للعامة عند تقديم بلاغ؟",
-                    a: "أبداً. تلتزم المنصة بأعلى معايير الخصوصية؛ يُعرض فقط الرمز المرجعي ونوع المشكلة والموقع على الخريطة لحماية بياناتك وهويتك.",
-                  },
-                  {
-                    q: "ماذا يحدث إذا تم إغلاق البلاغ دون حل المشكلة بالشكل المطلوب؟",
-                    a: "يحق لك خلال 7 أيام من إغلاق البلاغ تقديم 'طعن رسمي' بضغطة زر مع كتابة السبب، وسيتم تحويل البلاغ لإعادة الفحص والرقابة الإدارية.",
-                  },
-                  {
-                    q: "كيف أتتبع بلاغي إذا لم يكن لدي حساب؟",
-                    a: "يمكنك استخدام صندوق 'الاستعلام عن بلاغ' الموجود في أعلى الصفحة الرئيسية عبر إدخال الرمز المرجعي العام (مثل MD-XXXX-XXXX) للاطلاع على آخر حالة معتمدة.",
-                  },
-                  {
-                    q: "ما هي المدة الزمنية المتوقعة لمباشرة ومعالجة البلاغ؟",
-                    a: "تخضع البلاغات لعدادات زمنية محددة (SLA) بحسب درجة الخطورة؛ تبدأ الفرق الميدانية فحص المشكلات العاجلة والخطرة خلال ساعات من تسجيل البلاغ.",
-                  },
-                ].map((faq, idx) => {
-                  const isOpen = activeFaq === idx;
-                  return (
-                    <div
-                      key={idx}
-                      className="rounded-xl border border-slate-200 bg-white transition-all overflow-hidden shadow-xs hover:border-slate-300"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => toggleFaq(idx)}
-                        className="w-full flex items-center justify-between p-5 text-right font-bold text-sm sm:text-base text-[#142D4E] hover:text-[#0891B2] transition-colors cursor-pointer"
-                      >
-                        <span>{faq.q}</span>
-                        <span className={`w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center text-xs font-mono transition-transform ${isOpen ? "rotate-180 bg-cyan-50 text-[#0891B2]" : "text-slate-500"}`}>
-                          ↓
-                        </span>
-                      </button>
-                      {isOpen && (
-                        <div className="px-5 pb-5 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3 bg-slate-50/50">
-                          {faq.a}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              <FaqAccordion items={FAQ_ITEMS} />
             </div>
           </section>
 
