@@ -36,6 +36,46 @@ interface CategoryOption {
   labelAr: string;
 }
 
+const REPORT_STATUS_BADGE_CLASSES: Record<ReportStatus, string> = {
+  [ReportStatus.NEW]: "badge-status-new",
+  [ReportStatus.UNDER_REVIEW]: "badge-status-under-review",
+  [ReportStatus.ASSIGNED]: "badge-status-assigned",
+  [ReportStatus.IN_PROGRESS]: "badge-status-in-progress",
+  [ReportStatus.WAITING_FOR_RESIDENT]: "badge-workflow-condition",
+  [ReportStatus.RESOLVED]: "badge-status-resolved",
+  [ReportStatus.CLOSED]: "badge-status-closed",
+  [ReportStatus.CLOSED_NO_RESPONSE]: "badge-status-closed-no-response",
+  [ReportStatus.REJECTED]: "badge-status-rejected",
+  [ReportStatus.REOPENED]: "badge-status-rejected",
+};
+
+/** Renders the 3-step visual progress bar (تسجيل ← تنفيذ ← إصلاح) for active reports. */
+function ReportProgressBar({
+  status,
+  className = "max-w-[110px]",
+}: {
+  status: ReportStatus;
+  className?: string;
+}) {
+  if (status === ReportStatus.REJECTED || status === ReportStatus.CLOSED_NO_RESPONSE) {
+    return null;
+  }
+  const isAdvanced = status !== ReportStatus.NEW;
+  const isDone = status === ReportStatus.RESOLVED || status === ReportStatus.CLOSED;
+
+  return (
+    <div
+      className={`flex items-center gap-1 w-full ${className}`}
+      title="مراحل التقدم: تسجيل ← تنفيذ ← إصلاح"
+      aria-label="مراحل التقدم: تسجيل ← تنفيذ ← إصلاح"
+    >
+      <span className="h-1 flex-1 rounded-full bg-[#0891B2]" />
+      <span className={`h-1 flex-1 rounded-full ${isAdvanced ? "bg-[#0891B2]" : "bg-slate-200"}`} />
+      <span className={`h-1 flex-1 rounded-full ${isDone ? "bg-emerald-500" : "bg-slate-200"}`} />
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { data: session, isPending } = useSession();
   const router = useRouter();
@@ -600,32 +640,18 @@ export default function DashboardPage() {
               const meta = REPORT_STATUS_METADATA[report.status];
               return (
                 <div key={`cit-${report.id}`} className="p-4 space-y-2.5 hover:bg-slate-50/60 transition-colors">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-[#0891B2] bg-cyan-50 border border-cyan-200/90 px-2 py-0.5 rounded-md">
                       {report.publicReference}
                     </span>
-                    <span
-                      className={`badge-civic-pill text-[10px] ${report.status === ReportStatus.NEW
-                        ? "badge-status-new"
-                        : report.status === ReportStatus.UNDER_REVIEW
-                          ? "badge-status-under-review"
-                          : report.status === ReportStatus.ASSIGNED
-                            ? "badge-status-assigned"
-                            : report.status === ReportStatus.IN_PROGRESS
-                              ? "badge-status-in-progress"
-                              : report.status === ReportStatus.WAITING_FOR_RESIDENT
-                                ? "badge-workflow-condition"
-                                : report.status === ReportStatus.RESOLVED
-                                  ? "badge-status-resolved"
-                                  : report.status === ReportStatus.CLOSED
-                                    ? "badge-status-closed"
-                                    : report.status === ReportStatus.CLOSED_NO_RESPONSE
-                                      ? "badge-status-closed-no-response"
-                                      : "badge-status-rejected"
-                        }`}
-                    >
-                      {meta?.labelAr || report.status}
-                    </span>
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <span
+                        className={`badge-civic-pill text-[10px] ${REPORT_STATUS_BADGE_CLASSES[report.status] || "badge-status-rejected"}`}
+                      >
+                        {meta?.labelAr || report.status}
+                      </span>
+                      <ReportProgressBar status={report.status} className="min-w-[76px] max-w-[110px]" />
+                    </div>
                   </div>
 
                   <Link href={`/reports/${report.id}`} className="font-bold text-slate-900 block text-sm line-clamp-2 leading-relaxed hover:text-[#0891B2] transition-colors">
@@ -720,43 +746,11 @@ export default function DashboardPage() {
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="space-y-1.5">
                           <span
-                            className={`badge-civic-pill text-[11px] ${report.status === ReportStatus.NEW
-                              ? "badge-status-new"
-                              : report.status === ReportStatus.UNDER_REVIEW
-                                ? "badge-status-under-review"
-                                : report.status === ReportStatus.ASSIGNED
-                                  ? "badge-status-assigned"
-                                  : report.status === ReportStatus.IN_PROGRESS
-                                    ? "badge-status-in-progress"
-                                    : report.status === ReportStatus.WAITING_FOR_RESIDENT
-                                      ? "badge-workflow-condition"
-                                      : report.status === ReportStatus.RESOLVED
-                                        ? "badge-status-resolved"
-                                        : report.status === ReportStatus.CLOSED
-                                          ? "badge-status-closed"
-                                          : report.status === ReportStatus.CLOSED_NO_RESPONSE
-                                            ? "badge-status-closed-no-response"
-                                            : "badge-status-rejected"
-                              }`}
+                            className={`badge-civic-pill text-[11px] ${REPORT_STATUS_BADGE_CLASSES[report.status] || "badge-status-rejected"}`}
                           >
                             {meta?.labelAr || report.status}
                           </span>
-                          {/* Simple 3-step visual progress bar */}
-                          {report.status !== ReportStatus.REJECTED && report.status !== ReportStatus.CLOSED_NO_RESPONSE && (
-                            <div className="flex items-center gap-1 max-w-[110px]" title="مراحل التقدم: تسجيل ← تنفيذ ← إصلاح">
-                              <span className="h-1 flex-1 rounded-full bg-[#0891B2]" />
-                              <span
-                                className={`h-1 flex-1 rounded-full ${report.status !== ReportStatus.NEW ? "bg-[#0891B2]" : "bg-slate-200"
-                                  }`}
-                              />
-                              <span
-                                className={`h-1 flex-1 rounded-full ${report.status === ReportStatus.RESOLVED || report.status === ReportStatus.CLOSED
-                                  ? "bg-emerald-500"
-                                  : "bg-slate-200"
-                                  }`}
-                              />
-                            </div>
-                          )}
+                          <ReportProgressBar status={report.status} />
                         </div>
                       </td>
                       <td className="py-3 px-4 text-center whitespace-nowrap">
