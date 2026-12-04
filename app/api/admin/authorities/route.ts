@@ -7,6 +7,7 @@ export async function GET() {
     await requireAdmin();
 
     const authorities = await prisma.authority.findMany({
+      where: { isActive: true },
       orderBy: { nameAr: "asc" },
       include: {
         _count: {

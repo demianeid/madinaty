@@ -156,7 +156,10 @@ export async function GET(req: NextRequest) {
             select: { key: true, labelAr: true, labelEn: true },
           },
           authority: {
-            select: { slug: true, nameAr: true },
+            select: { slug: true, nameAr: true, contactEmail: true },
+          },
+          serviceArea: {
+            select: { id: true, nameAr: true, sector: true },
           },
           createdBy: {
             select: { name: true, email: true, phoneNumber: true },
@@ -164,6 +167,13 @@ export async function GET(req: NextRequest) {
           media: {
             select: { id: true, storageKey: true, mimeType: true, isResolutionPhoto: true },
           },
+          ...(user.role !== UserRole.CITIZEN
+            ? {
+                _count: {
+                  select: { internalNotes: true },
+                },
+              }
+            : {}),
         },
         orderBy: { createdAt: "desc" },
         take: 200,

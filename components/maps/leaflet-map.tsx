@@ -34,26 +34,34 @@ export function LeafletMap({
 
   const isInBounds = isCoordinatesInBounds(latitude, longitude);
 
+  const hasActiveMapPane = (map: LeafletMapType | null): map is LeafletMapType => {
+    if (!map) return false;
+    return Boolean((map as unknown as { _mapPane?: HTMLElement })._mapPane);
+  };
+
   // Initialize Leaflet map client-side
   useEffect(() => {
     let isMounted = true;
+    let resizeObserver: ResizeObserver | null = null;
+    const container = mapContainerRef.current;
 
     async function initMap() {
-      if (!mapContainerRef.current || mapInstanceRef.current) return;
+      if (!container || mapInstanceRef.current) return;
 
-      // Clear any stale _leaflet_id left by StrictMode/HMR
+      // Clear any stale _leaflet_id or leftover DOM nodes from StrictMode/HMR
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      if ((mapContainerRef.current as any)._leaflet_id) {
+      if ((container as any)._leaflet_id) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        delete (mapContainerRef.current as any)._leaflet_id;
+        delete (container as any)._leaflet_id;
       }
+      container.innerHTML = "";
 
       // Import Leaflet dynamically to avoid SSR window errors
       const L = (await import("leaflet")).default;
       // Import Leaflet CSS
       await import("leaflet/dist/leaflet.css");
 
-      if (!isMounted || !mapContainerRef.current) return;
+      if (!isMounted || !mapContainerRef.current || mapInstanceRef.current) return;
 
       // Custom SVG Marker Icon pointing straight down
       const customPinIcon = L.divIcon({
@@ -75,18 +83,18 @@ export function LeafletMap({
         popupAnchor: [0, -42],
       });
 
-      // Create map instance
+      // Create map instance (zoomAnimation disabled to avoid Leaflet _leaflet_pos async teardown crashes in React 19/HMR)
       const tileUrl =
         process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-      const map = L.map(mapContainerRef.current, {
+      const map = L.map(container, {
         center: [latitude, longitude],
         zoom,
         zoomControl: false, // Unified floating smooth zoom controls
         attributionControl: false, // Rendered cleanly inside our bottom status bar to avoid overlap
         fadeAnimation: true,
-        zoomAnimation: true,
-        markerZoomAnimation: true,
+        zoomAnimation: false,
+        markerZoomAnimation: false,
         zoomSnap: 0.25,
         zoomDelta: 0.75,
         wheelPxPerZoomLevel: 100,
@@ -142,15 +150,41 @@ export function LeafletMap({
         });
       }
 
+      if (!isMounted) {
+        try {
+          map.stop();
+          map.off();
+          map.remove();
+        } catch {
+          // Ignore unmount race
+        }
+        return;
+      }
+
       mapInstanceRef.current = map;
       markerRef.current = marker;
       setMapReady(true);
+
+      if (typeof ResizeObserver !== "undefined") {
+        resizeObserver = new ResizeObserver(() => {
+          if (isMounted && hasActiveMapPane(mapInstanceRef.current)) {
+            try {
+              mapInstanceRef.current.invalidateSize({ animate: false });
+            } catch {
+              // Ignore resize during teardown
+            }
+          }
+        });
+        resizeObserver.observe(container);
+      }
     }
 
     initMap();
 
     return () => {
       isMounted = false;
+      resizeObserver?.disconnect();
+      setMapReady(false);
       if (mapInstanceRef.current) {
         try {
           mapInstanceRef.current.stop();
@@ -162,22 +196,30 @@ export function LeafletMap({
         mapInstanceRef.current = null;
         markerRef.current = null;
       }
+      if (container) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if ((container as any)._leaflet_id) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          delete (container as any)._leaflet_id;
+        }
+        container.innerHTML = "";
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Run on mount
 
   // Synchronize marker position when external coordinates change
   useEffect(() => {
-    if (!mapReady || !markerRef.current || !mapInstanceRef.current) return;
+    if (!mapReady || !markerRef.current || !hasActiveMapPane(mapInstanceRef.current)) return;
 
     try {
       const currentPos = markerRef.current.getLatLng();
       if (Math.abs(currentPos.lat - latitude) > 0.0001 || Math.abs(currentPos.lng - longitude) > 0.0001) {
         markerRef.current.setLatLng([latitude, longitude]);
-        mapInstanceRef.current.flyTo(
+        mapInstanceRef.current.setView(
           [latitude, longitude],
           Math.max(mapInstanceRef.current.getZoom(), 14),
-          { animate: true, duration: 0.75 }
+          { animate: false }
         );
       }
     } catch {
@@ -205,9 +247,13 @@ export function LeafletMap({
           onChange(lat, lng);
         }
 
-        if (mapInstanceRef.current && markerRef.current) {
-          markerRef.current.setLatLng([lat, lng]);
-          mapInstanceRef.current.flyTo([lat, lng], 15, { animate: true });
+        if (hasActiveMapPane(mapInstanceRef.current) && markerRef.current) {
+          try {
+            markerRef.current.setLatLng([lat, lng]);
+            mapInstanceRef.current.setView([lat, lng], 15, { animate: false });
+          } catch {
+            // Ignore teardown race
+          }
         }
       },
       (err) => {
@@ -234,7 +280,13 @@ export function LeafletMap({
       <div className="absolute top-3 left-3 z-10 flex flex-col items-center bg-white/95 backdrop-blur-xs rounded-2xl border border-slate-200/90 shadow-md p-1 gap-1">
         <button
           type="button"
-          onClick={() => mapInstanceRef.current?.zoomIn(0.75, { animate: true })}
+          onClick={() => {
+            if (hasActiveMapPane(mapInstanceRef.current)) {
+              try {
+                mapInstanceRef.current.zoomIn(0.75, { animate: false });
+              } catch {}
+            }
+          }}
           title="تكبير الخريطة"
           aria-label="تكبير الخريطة"
           className="h-8 w-8 rounded-xl flex items-center justify-center text-slate-700 hover:text-[#0891B2] hover:bg-cyan-50 active:scale-90 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2]/50"
@@ -246,7 +298,13 @@ export function LeafletMap({
         <div className="w-5 h-[1px] bg-slate-200/80" />
         <button
           type="button"
-          onClick={() => mapInstanceRef.current?.zoomOut(0.75, { animate: true })}
+          onClick={() => {
+            if (hasActiveMapPane(mapInstanceRef.current)) {
+              try {
+                mapInstanceRef.current.zoomOut(0.75, { animate: false });
+              } catch {}
+            }
+          }}
           title="تصغير الخريطة"
           aria-label="تصغير الخريطة"
           className="h-8 w-8 rounded-xl flex items-center justify-center text-slate-700 hover:text-[#0891B2] hover:bg-cyan-50 active:scale-90 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2]/50"

@@ -10,6 +10,7 @@ import { REPORT_STATUS_METADATA } from "@/lib/reports/lifecycle";
 import { ReportStatus } from "@prisma/client";
 import { PublicReportDTO } from "@/lib/reports/service";
 import { Skeleton, TrackReportSkeleton } from "@/components/ui/skeleton";
+import { ReportGeoZone } from "@/components/reports/report-geo-zone";
 
 const LeafletMap = dynamic(
   () => import("@/components/maps/leaflet-map").then((mod) => mod.LeafletMap),
@@ -249,6 +250,17 @@ function TrackContent() {
                   {report.approximateLocation.addressText}
                 </p>
               )}
+
+              <ReportGeoZone
+                report={{
+                  sector: report.sector,
+                  serviceArea: report.serviceArea,
+                  latitude: report.approximateLocation.latitude,
+                  longitude: report.approximateLocation.longitude,
+                }}
+                variant="card"
+                className="mb-3"
+              />
 
               <div className="rounded-lg overflow-hidden border border-[#CBD5E1]">
                 <LeafletMap

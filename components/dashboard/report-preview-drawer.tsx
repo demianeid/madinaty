@@ -6,6 +6,8 @@ import Link from "next/link";
 import { ReportStatus, UserRole } from "@prisma/client";
 import { REPORT_STATUS_METADATA } from "@/lib/reports/lifecycle";
 import type { OpsReport } from "./ops-reports-table";
+import { ReportGeoZone } from "@/components/reports/report-geo-zone";
+import { ReportContactCard } from "@/components/reports/report-contact-card";
 
 interface ReportPreviewDrawerProps {
   report: OpsReport | null;
@@ -228,6 +230,8 @@ export function ReportPreviewDrawer({ report, isOpen, onClose, role }: ReportPre
                 الموقع الجغرافي الميداني
               </h3>
 
+              <ReportGeoZone report={report} variant="card" />
+
               <div className="text-xs space-y-1.5">
                 <div className="flex items-start gap-2">
                   <span className="text-slate-400 shrink-0">العنوان:</span>
@@ -278,19 +282,20 @@ export function ReportPreviewDrawer({ report, isOpen, onClose, role }: ReportPre
                   {report.authority?.nameAr || "قيد التعيين"}
                 </span>
               </div>
-              <div className="rounded-xl border border-[#CBD5E1] bg-slate-50/70 p-3">
+              <div className="col-span-2 rounded-xl border border-[#CBD5E1] bg-slate-50/70 p-3">
                 <span className="text-[10px] font-bold text-slate-400 block mb-1">تاريخ ووقت التقديم</span>
                 <span className="text-xs font-semibold text-slate-700 block">
                   {new Date(report.createdAt).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" })}
                 </span>
               </div>
-              <div className="rounded-xl border border-[#CBD5E1] bg-slate-50/70 p-3">
-                <span className="text-[10px] font-bold text-slate-400 block mb-1">المواطن المبلغ</span>
-                <span className="text-xs font-semibold text-slate-700 block truncate">
-                  {report.createdBy?.name || report.createdBy?.email || "مواطن مسجل"}
-                </span>
-              </div>
             </div>
+
+            {/* Contact & Follow-up Card */}
+            <ReportContactCard
+              publicReference={report.publicReference}
+              createdBy={report.createdBy}
+              authority={report.authority}
+            />
           </div>
 
           {/* Footer Actions */}
